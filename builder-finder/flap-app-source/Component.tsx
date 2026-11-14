@@ -390,11 +390,10 @@ export default function Component() {
         const approvedRows = ((approvedResponse as { items?: unknown[] }).items ?? []) as Record<string, unknown>[];
         const relatedRows = ((relatedResponse as { items?: unknown[] }).items ?? []) as Record<string, unknown>[];
         const fieldKey = "data";
-        const zeroAddress = "0x0000000000000000000000000000000000000000";
 
         const approved = approvedRows.filter((row) => {
           const related = String(row.related ?? "").toLowerCase();
-          return row[fieldKey] === "approved" && related !== zeroAddress;
+          return row[fieldKey] === "approved" && related !== ZERO_ADDRESS.toLowerCase();
         }).length;
 
         const selectedSeqKeys = new Set(
