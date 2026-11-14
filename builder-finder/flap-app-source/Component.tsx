@@ -368,8 +368,14 @@ export default function Component() {
   );
 
   /** A poster's approved/rejected counts, read from FSI (ns="bounty", Template L) since the
-   *  contract itself keeps no counter — approvals are rows where actor is the poster and data is
-   *  "approved"; rejections are rows where related is the poster and data starts with "rejected".
+   *  contract itself keeps no counter. Two spoofing holes were found after U-11 shipped and are
+   *  closed here: (U-14) a poster can post a bounty titled "approved" and cancel it, which writes
+   *  a row with actor = poster and data = "approved" but related = the zero address — a real
+   *  approval always names the builder in `related`, so that's excluded. (U-15) a selected builder
+   *  can submit "rejected" as their proof link, which writes a row with related = poster and
+   *  data = "rejected" one sequence number after that bounty's "selected" row — a real rejection
+   *  can only come after the proof row, never in the proof row's own position, so a matching row
+   *  sitting immediately after "selected" (same bounty id, seq - 1) is excluded too.
    *  Shows "unavailable" rather than a false "0" if the FSI read fails — a missing record must
    *  never look like a clean one. */
   const ensurePosterHistory = useCallback(
@@ -380,12 +386,27 @@ export default function Component() {
       try {
         const fsiPath = `${CONTRACT_ADDRESS}/L/bounty`;
         const approvedResponse = await sdk.readFsi(fsiPath, { actor: address, limit: "1000" });
-        const rejectedResponse = await sdk.readFsi(fsiPath, { related: address, limit: "1000" });
-        const approvedRows: unknown[] = (approvedResponse as { items?: unknown[] }).items ?? [];
-        const rejectedRows: unknown[] = (rejectedResponse as { items?: unknown[] }).items ?? [];
+        const relatedResponse = await sdk.readFsi(fsiPath, { related: address, limit: "1000" });
+        const approvedRows = ((approvedResponse as { items?: unknown[] }).items ?? []) as Record<string, unknown>[];
+        const relatedRows = ((relatedResponse as { items?: unknown[] }).items ?? []) as Record<string, unknown>[];
         const fieldKey = "data";
-        const approved = approvedRows.filter((row) => (row as Record<string, unknown>)[fieldKey] === "approved").length;
-        const rejected = rejectedRows.filter((row) => String((row as Record<string, unknown>)[fieldKey] ?? "").startsWith("rejected")).length;
+        const zeroAddress = "0x0000000000000000000000000000000000000000";
+
+        const approved = approvedRows.filter((row) => {
+          const related = String(row.related ?? "").toLowerCase();
+          return row[fieldKey] === "approved" && related !== zeroAddress;
+        }).length;
+
+        const selectedSeqKeys = new Set(
+          relatedRows.filter((row) => row[fieldKey] === "selected").map((row) => `${row.id}:${row.seq}`),
+        );
+        const rejected = relatedRows.filter((row) => {
+          const text = row[fieldKey];
+          if (text !== "rejected" && text !== "rejected-expired") return false;
+          const precedingSeqKey = `${row.id}:${Number(row.seq) - 1}`;
+          return !selectedSeqKeys.has(precedingSeqKey);
+        }).length;
+
         setPosterHistory((prev) => ({ ...prev, [key]: { approved, rejected } }));
       } catch {
         setPosterHistory((prev) => ({ ...prev, [key]: "unavailable" }));
