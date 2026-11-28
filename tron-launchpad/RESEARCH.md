@@ -214,6 +214,32 @@ Activity [chain, TronGrid events]:
   for the fee to cover its energy if we pay for it. Options: stake TRX for energy (cost becomes the opportunity cost
   of the staked TRX), rent energy, a minimum trade size, or let users pay. **Must model this before promising a "gasless USDT" experience.**
 
+## 2a. Can we be just an interface, like TEBFun ("the bull")?
+
+TEBFun writes **no curve contracts**. It is a website on **Raydium LaunchLab**, a shared, permissionless launchpad
+program where any site registers a **platform config** and earns its own platform fee (TEBFun 0.5%) on every curve trade,
+enforced on-chain. That is why "interface only" makes money on Solana.
+
+**Tron has no LaunchLab equivalent.** The only shared curve engine is SunPump, and [chain]:
+- `purchaseToken(token, minOut)` / `saleToken(...)` have **no platform-fee or referrer parameter**. An interface can't
+  take a cut on-chain.
+- Referral = `RebateRelationship.setInviter(inviter)` (`TFqwpvHwonR3XMyCTcLUPK77f6giMQATgG`), a one-time on-chain bind of
+  wallet → inviter. Rewards are **calculated and paid off-chain by SunPump**: **10–20% of the fee** (tiered, default 10%),
+  only on curve trades (not after graduation), airdropped every two weeks once ≥100 TRX. [docs: sunio.zendesk]
+  → An interface earns **0.1–0.2% of curve volume, at Sun's discretion**, on a platform doing about 185 buys/day.
+- A wrapper contract that adds our own fee would make *our* contract the one the transaction calls first, so **SunPump's 99% energy
+  subsidy is lost** (we pay energy), and it's still TRX-only.
+- Sun controls fees, pause and upgrades, and could cut referrals at any time.
+
+**Verdict:** "SunPump interface" = fast (weeks), no contract risk, the legally lightest option (pure front end like
+TEBFun), but **TRX-only, tiny revenue, and nothing SunPump doesn't already do.** Good as a **phase-0 demand test** at most.
+Anything that differentiates (USDT/xStocks pairs, permissionless graduation, V3 fee locker, our fee) **needs our own
+contracts**: in effect, we build the "LaunchLab of Tron".
+
+**Curve model for our contracts:** constant product with virtual reserves (the pump.fun / SunPump / LaunchLab "type 0"
+curve): price = (vQuote + quoteIn) / (vToken − tokensOut). Proven, simple to audit, and the graduation price matches a
+constant-product pool exactly. SunPump's live parameters (§1) are the reference point.
+
 ## 2b-2. How others pay for transaction fees [chain: real transaction receipts, 2026-11-28]
 
 | Who | Model | Measured |
