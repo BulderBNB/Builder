@@ -149,6 +149,28 @@ Activity [chain, TronGrid events]:
   for the fee to cover its energy if we pay for it. Options: stake TRX for energy (cost becomes the opportunity cost
   of the staked TRX), rent energy, a minimum trade size, or let users pay. **Must model this before promising a "gasless USDT" experience.**
 
+## 2b-2. How others pay for transaction fees [chain: real transaction receipts, 2026-11-28]
+
+| Who | Model | Measured |
+|---|---|---|
+| **SunPump** | Contract set to user-pays 1%; deployer `TU3rMHyWHzeEJBReWLzHko728hbz6MtfNg` has **about 2.0B energy/day** staked or delegated (**about 207M TRX** worth) | Trade = 48–55k energy; SunPump covers about 99%; the user burns about 0.05 TRX of energy + about 0.35 TRX bandwidth if out of free bandwidth |
+| **SunSwap V2 router** | Same 1% setting, same Sun-sized staking | USDT↔TRX swap = **about 167–191k energy (about 17–19 TRX if burned)**; Sun pays 99%, the user about 0.17 TRX |
+| Bots / pro traders | Stake their own energy and call their own router contracts (seen: `TKzxdSv2…`, `TNjbTbdR…`) | Pay 100% from their own stake, 0 TRX burned |
+| GasFree (Tron/Tether) + wallets (NOW, Guarda) | A sponsor pays TRX; the user is charged a **flat USDT fee (about $1 per transfer, about $2 activation)** | [3rd] |
+| Solana / BNB launchpads | User pays network gas; no subsidy needed (fees are cents) | — |
+
+Staking math (live): **1 staked TRX ≈ 9.67 energy/day.** Covering one TRX-curve trade per day ≈ 5.7k TRX staked;
+one USDT trade per day ≈ 6.6k–17k TRX staked. Burning instead: about 5.5 TRX per TRX-curve trade, about 6.4+ TRX per USDT move.
+→ **SunPump's "free trades" are paid for with Justin Sun's staked TRX. That is a moat we can't match by staking.**
+
+Our options:
+1. **User pays** (`consume_user_resource_percent = 100`): cheapest for us, but users need TRX and it's worse UX than SunPump.
+2. **Rent energy** (rental markets delegate energy to our deployer for a set time) and keep a partial subsidy capped by
+   `origin_energy_limit`. Pay for it from the 1% fee. [unverified: current rental prices]
+3. **GasFree-style:** take a fixed fee in the quote asset (e.g. about 1 USDT) inside the trade to cover energy, and say so in the UI.
+4. A mix: subsidize small trades up to an energy budget per day, then fall back to the user paying.
+Plus: **make our contracts cheaper to run** (SunPump uses about 55k energy per trade; aim lower) and set a minimum trade size.
+
 ## 2c. Tron wallets for the website
 - `@tronweb3/tronwallet-adapters` + `@tronweb3/tronwallet-adapter-react-hooks` / `-react-ui`. Adapters exist
   for TronLink, WalletConnect, TokenPocket, Bitget, OKX, Ledger, imToken (Trust, Bybit, Fox reported; verify).
