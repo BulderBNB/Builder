@@ -10,8 +10,8 @@ import path from "node:path";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const images = [
-  { name: "mascot.png", type: "image/png", label: "logo" },
-  { name: "banner-wide.jpg", type: "image/jpeg", label: "banner" },
+  { name: "logo.webp", type: "image/webp", label: "logo" },
+  // banner-wide.jpg is already on Flap: bafybeieminhzl3cok7cifz5yqoldlsx3dsisqievhpxql6qegs7gri3roi
 ];
 const MUTATION = `mutation Create($file: Upload!, $meta: MetadataInput!) {
   create(file: $file, meta: $meta)

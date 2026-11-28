@@ -1025,9 +1025,9 @@ function Floating({ children, amplitude = 10, period = 7000, className }: { chil
 
 function BrandMark() {
   return (
-    <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-gradient-to-br from-[#2A1F5C] to-[#120E2C] shadow-[0_0_0_1px_rgba(252,213,53,0.35),0_10px_30px_-10px_rgba(252,213,53,0.8)] sm:h-12 sm:w-12">
-      {/* Builder Finder logo (transparent PNG), pinned on Flap's IPFS via funcs.flap.sh/api/upload. */}
-      <IpfsImage alt="" cid="bafybeie47xayf2lnkasbej3rqwbstjdtcsdbkkb7rjpy53finfkflzwj4i" loading="eager" className="h-full w-full object-contain p-1" />
+    <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-black shadow-[0_0_0_1px_rgba(252,213,53,0.35),0_10px_30px_-10px_rgba(252,213,53,0.8)] sm:h-12 sm:w-12">
+      {/* Builder Finder logo (designer's file, black background), pinned on Flap's IPFS via funcs.flap.sh/api/upload. */}
+      <IpfsImage alt="" cid="bafkreig7ftz7r2r26b6ft2adptbrrrsftxivi2esny6p7azpnk4x65y7ha" loading="eager" className="h-full w-full scale-125 object-cover" />
     </span>
   );
 }
@@ -1061,8 +1061,9 @@ function HeroBanner({ alt, rewardTitle, rewardBody }: { alt: string; rewardTitle
 function MascotGuide({ title, body }: { title: string; body: string }) {
   return (
     <div className="flex items-end gap-3">
-      <Floating amplitude={6} period={4500} className="h-16 w-16 shrink-0 sm:h-20 sm:w-20">
-        <IpfsImage alt="" cid="bafybeie47xayf2lnkasbej3rqwbstjdtcsdbkkb7rjpy53finfkflzwj4i" className="h-full w-full object-contain drop-shadow-[0_12px_24px_rgba(252,213,53,0.35)]" />
+      <Floating amplitude={6} period={4500} className="h-16 w-16 shrink-0 mix-blend-lighten sm:h-20 sm:w-20">
+        {/* Black background disappears on the dark page through mix-blend-lighten on the wrapper. */}
+        <IpfsImage alt="" cid="bafkreig7ftz7r2r26b6ft2adptbrrrsftxivi2esny6p7azpnk4x65y7ha" className="h-full w-full scale-110 object-cover" />
       </Floating>
       <div className="relative min-w-0 flex-1 rounded-[16px] border border-[#A88CFF]/20 bg-[#120E2C]/80 px-3.5 py-2.5 sm:px-4 sm:py-3">
         <span aria-hidden="true" className="absolute -left-[7px] bottom-5 h-3 w-3 rotate-45 border-b border-l border-[#A88CFF]/20 bg-[#120E2C]" />
