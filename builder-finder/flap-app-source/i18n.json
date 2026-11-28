@@ -215,7 +215,13 @@
     "guide.limits.strikes": "Strikes to ban",
     "guide.limits.strikesValue": "3",
     "guide.limits.points": "Points / approval",
-    "guide.limits.pointsValue": "+100"
+    "guide.limits.pointsValue": "+100",
+    "errors.loadFailed": "Couldn't load on-chain data. Check your connection and try again.",
+    "role.poster": "Your bounty",
+    "role.builder": "You're building",
+    "role.applied": "Applied",
+    "role.actionNeeded": "Action needed",
+    "post.preview": "Preview"
   },
   "zh": {
     "app.title": "Builder Finder",
@@ -433,7 +439,13 @@
     "guide.limits.strikes": "拉黑所需违约",
     "guide.limits.strikesValue": "3",
     "guide.limits.points": "每次批准积分",
-    "guide.limits.pointsValue": "+100"
+    "guide.limits.pointsValue": "+100",
+    "errors.loadFailed": "无法加载链上数据，请检查网络后重试。",
+    "role.poster": "你发布的",
+    "role.builder": "你在执行",
+    "role.applied": "已申请",
+    "role.actionNeeded": "待处理",
+    "post.preview": "预览"
   },
   "ko": {
     "app.title": "Builder Finder",
@@ -651,6 +663,12 @@
     "guide.limits.strikes": "블랙리스트 경고",
     "guide.limits.strikesValue": "3",
     "guide.limits.points": "승인당 포인트",
-    "guide.limits.pointsValue": "+100"
+    "guide.limits.pointsValue": "+100",
+    "errors.loadFailed": "온체인 데이터를 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.",
+    "role.poster": "내 바운티",
+    "role.builder": "작업 중",
+    "role.applied": "지원함",
+    "role.actionNeeded": "조치 필요",
+    "post.preview": "미리보기"
   }
 }

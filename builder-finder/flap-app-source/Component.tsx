@@ -1,21 +1,27 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   BookOpen,
   CheckCircle2,
   ChevronDown,
   Clock,
+  Code2,
   Coins,
   Database,
   FileCheck2,
   Hammer,
   Handshake,
+  Info,
   LayoutGrid,
+  Loader2,
   Megaphone,
+  Palette,
   Pause,
+  PenLine,
   Play,
+  RefreshCw,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -28,24 +34,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { handleTxError, useFlapSdk, ZERO_ADDRESS } from "@/src/sdk";
-import {
-  AddressLink,
-  Alert,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CopyButton,
-  Countdown,
-  DataRow,
-  ExternalLink,
-  Input,
-  Metric,
-  StatusBadge,
-  TxButton,
-  type TxButtonState,
-} from "@/src/ui";
+import { Alert, Button, CopyButton, Countdown, ExternalLink, Input, TxButton, type TxButtonState } from "@/src/ui";
 import { BuilderBountiesAbi } from "./VaultABI";
 
 const CHAIN_ID = 56;
@@ -90,15 +79,46 @@ interface Bounty {
   nonPaymentReported: boolean;
 }
 
+interface Reputation {
+  points: bigint;
+  completed: bigint;
+  strikes: bigint;
+  blacklisted: boolean;
+}
+
 const STATUS_I18N_KEYS = ["status.open", "status.claimed", "status.submitted", "status.approved", "status.expired", "status.cancelled"] as const;
-const STATUS_TONE: Array<"neutral" | "success" | "warning" | "danger"> = ["warning", "neutral", "neutral", "success", "danger", "neutral"];
+/** Index-aligned with Status: open = lime (available), claimed = cyan (in progress), submitted =
+ *  amber (waiting on a review), approved = white with a check, expired = red, cancelled = grey. */
+const STATUS_STYLE: Array<{ pill: string; dot: string }> = [
+  { pill: "border-[#D0FF00]/40 bg-[#D0FF00]/10 text-[#D0FF00]", dot: "bg-[#D0FF00]" },
+  { pill: "border-[#2EDEDB]/40 bg-[#2EDEDB]/10 text-[#2EDEDB]", dot: "bg-[#2EDEDB]" },
+  { pill: "border-[#FFD166]/45 bg-[#FFD166]/10 text-[#FFD166]", dot: "bg-[#FFD166]" },
+  { pill: "border-white/25 bg-white/10 text-white", dot: "bg-white" },
+  { pill: "border-[#FF8A91]/40 bg-[#FF8A91]/10 text-[#FF8A91]", dot: "bg-[#FF8A91]" },
+  { pill: "border-white/15 bg-white/5 text-white/60", dot: "bg-white/60" },
+];
 const CATEGORIES = ["Dev", "Design", "Content", "Community"] as const;
-const CATEGORY_I18N_KEYS: Record<(typeof CATEGORIES)[number], string> = {
+type Category = (typeof CATEGORIES)[number];
+const CATEGORY_I18N_KEYS: Record<Category, string> = {
   Dev: "categories.dev",
   Design: "categories.design",
   Content: "categories.content",
   Community: "categories.community",
 };
+const CATEGORY_ICON: Record<Category, LucideIcon> = {
+  Dev: Code2,
+  Design: Palette,
+  Content: PenLine,
+  Community: Users,
+};
+
+const LABEL = "text-[10px] font-semibold uppercase tracking-wider text-white/45";
+const FIELD_LABEL = "block text-[11px] font-semibold uppercase tracking-wider text-white/55";
+const PANEL = "rounded-[16px] border border-white/10 bg-[#0A0C0D]";
+const LINK_PILL =
+  "max-w-full rounded-full border border-[#D0FF00]/25 bg-[#D0FF00]/5 px-3 py-1.5 text-xs font-semibold hover:border-[#D0FF00]/55 hover:no-underline";
+const CONTACT_PILL =
+  "max-w-full rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-semibold hover:border-[#D0FF00]/45 hover:no-underline";
 
 function toBounty(id: number, tuple: BountyTuple): Bounty {
   return {
@@ -135,84 +155,221 @@ function isHttpsUrl(value: string) {
   }
 }
 
-/** Brief/proof links can be any URL a user typed in, or just plain text — never a raw clickable
- *  anchor either way. A URL goes through Flap's own "leaving FLAP" warning gate; plain text is
- *  just shown as-is. */
-function LinkOrText({ value, label }: { value: string; label: string }) {
-  if (!value) return null;
-  if (isHttpsUrl(value)) {
-    return (
-      <DataRow
-        label={label}
-        value={
-          <ExternalLink url={value}>
-            {label} ↗
-          </ExternalLink>
-        }
-      />
-    );
+/** The host is what a reader needs to judge a link before opening it. */
+function hostOf(value: string) {
+  try {
+    return new URL(value).hostname.replace(/^www\./, "");
+  } catch {
+    return value;
   }
-  return <DataRow label={label} value={<span className="break-words">{value}</span>} />;
 }
 
-/** A compact track-record line for an applicant or an already-selected builder — reuses the same
- *  i18n labels the Profile tab uses for its own stats, so no new keys are needed. */
-function ReputationLine({
-  rep,
-  pointsLabel,
-  completedLabel,
-  strikesLabel,
-  blacklistedLabel,
-}: {
-  rep?: { points: bigint; completed: bigint; strikes: bigint; blacklisted: boolean };
-  pointsLabel: string;
-  completedLabel: string;
-  strikesLabel: string;
-  blacklistedLabel: string;
-}) {
-  if (!rep) return null;
+function shortAddr(address: string) {
+  return address.length > 12 ? `${address.slice(0, 6)}…${address.slice(-4)}` : address;
+}
+
+function cx(...parts: Array<string | false | null | undefined>) {
+  return parts.filter(Boolean).join(" ");
+}
+
+type Translate = (key: string) => string;
+type Tab = "browse" | "post" | "profile" | "guide";
+type GuideRole = "poster" | "builder";
+
+/** A deterministic two-tone disc derived from the address, so the same wallet is recognisable
+ *  across bounty cards, applicant lists and the builder directory without loading any image. */
+function Avatar({ address, className }: { address: string; className?: string }) {
+  const seed = Number.parseInt(address.slice(2, 10), 16) || 0;
+  const hueA = seed % 360;
+  const hueB = (hueA + 40 + (seed % 90)) % 360;
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/55">
-      <span>
-        {pointsLabel} {rep.points.toString()}
-      </span>
-      <span>
-        {completedLabel} {rep.completed.toString()}
-      </span>
-      {rep.strikes > 0n ? (
-        <span className="text-amber-400">
-          {strikesLabel} {rep.strikes.toString()}
-        </span>
-      ) : null}
-      {rep.blacklisted ? <StatusBadge tone="danger">{blacklistedLabel}</StatusBadge> : null}
+    <span
+      aria-hidden="true"
+      className={cx("inline-block shrink-0 rounded-full ring-1 ring-white/15", className ?? "h-8 w-8")}
+      style={{ backgroundImage: `linear-gradient(135deg, hsl(${hueA} 90% 62%), hsl(${hueB} 85% 40%))` }}
+    />
+  );
+}
+
+type ChipTone = "default" | "lime" | "cyan" | "amber" | "red";
+const CHIP_TONE: Record<ChipTone, string> = {
+  default: "border-white/10 bg-white/5 text-white/70",
+  lime: "border-[#D0FF00]/30 bg-[#D0FF00]/10 text-[#D0FF00]",
+  cyan: "border-[#2EDEDB]/30 bg-[#2EDEDB]/10 text-[#2EDEDB]",
+  amber: "border-[#FFD166]/35 bg-[#FFD166]/10 text-[#FFD166]",
+  red: "border-[#FF8A91]/35 bg-[#FF8A91]/10 text-[#FF8A91]",
+};
+
+function Chip({ Icon, children, tone = "default" }: { Icon?: LucideIcon; children: ReactNode; tone?: ChipTone }) {
+  return (
+    <span className={cx("inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-4", CHIP_TONE[tone])}>
+      {Icon ? <Icon className="h-3 w-3 shrink-0" aria-hidden="true" /> : null}
+      <span className="truncate">{children}</span>
+    </span>
+  );
+}
+
+function StatusPill({ status, label }: { status: Status; label: string }) {
+  const style = STATUS_STYLE[status];
+  return (
+    <span
+      className={cx(
+        "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase leading-none tracking-wide",
+        style.pill,
+      )}
+    >
+      {status === 3 ? (
+        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+      ) : (
+        <span aria-hidden="true" className={cx("h-1.5 w-1.5 rounded-full", style.dot)} />
+      )}
+      {label}
+    </span>
+  );
+}
+
+function CategoryTag({ category, label }: { category: string; label: string }) {
+  const Icon = CATEGORY_ICON[category as Category] ?? Code2;
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1 rounded-md bg-white/5 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white/65">
+      <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <span className="truncate">{label}</span>
+    </span>
+  );
+}
+
+function StatTile({ Icon, label, value, tone = "white" }: { Icon: LucideIcon; label: string; value: string; tone?: "lime" | "cyan" | "amber" | "white" }) {
+  const color = tone === "lime" ? "text-[#D0FF00]" : tone === "cyan" ? "text-[#2EDEDB]" : tone === "amber" ? "text-[#FFD166]" : "text-white";
+  return (
+    <div className="min-w-0 rounded-[12px] border border-white/10 bg-black/40 px-3 py-2.5 sm:px-4 sm:py-3">
+      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase text-white/45 sm:text-[11px] sm:tracking-wider">
+        <Icon className={cx("hidden h-3.5 w-3.5 shrink-0 sm:block", color)} aria-hidden="true" />
+        <span className="truncate">{label}</span>
+      </div>
+      <div className={cx("mt-1.5 text-xl font-bold leading-none tabular-nums sm:text-2xl", color)}>{value}</div>
     </div>
   );
 }
 
-/** X/Telegram rows for a poster, builder, or applicant — omitted entirely for a field nobody set.
- *  Every handle is self-reported, so the rows always carry a short "verify first" note. */
-function ContactLinks({
+function Hint({ children, Icon = Info, tone = "muted" }: { children: ReactNode; Icon?: LucideIcon; tone?: "muted" | "amber" }) {
+  return (
+    <p className={cx("flex items-start gap-1.5 text-xs leading-5", tone === "amber" ? "text-[#FFD166]/90" : "text-white/55")}>
+      <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0">{children}</span>
+    </p>
+  );
+}
+
+function EmptyState({ Icon, text, action }: { Icon: LucideIcon; text: string; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-3 rounded-[16px] border border-dashed border-white/15 bg-white/[0.02] px-4 py-10 text-center">
+      <span className="flex h-12 w-12 items-center justify-center rounded-full border border-white/10 bg-white/5">
+        <Icon className="h-5 w-5 text-white/40" aria-hidden="true" />
+      </span>
+      <p className="max-w-xs text-sm leading-6 text-white/60">{text}</p>
+      {action}
+    </div>
+  );
+}
+
+function SkeletonCards({ label }: { label: string }) {
+  return (
+    <>
+      <p className="sr-only" role="status">
+        {label}
+      </p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+        {[0, 1, 2].map((key) => (
+          <div key={key} className="h-[176px] animate-pulse rounded-[16px] border border-white/5 bg-white/[0.03]" />
+        ))}
+      </div>
+    </>
+  );
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="block space-y-1.5">
+      <span className={FIELD_LABEL}>{label}</span>
+      {children}
+      {hint ? <span className="block text-xs leading-5 text-white/45">{hint}</span> : null}
+    </label>
+  );
+}
+
+/** Brief/proof links can be any URL a user typed in, or just plain text — never a raw clickable
+ *  anchor either way. A URL goes through Flap's own "leaving FLAP" warning gate and shows only
+ *  its host, so the reader sees where it goes; plain text is just shown as-is. */
+function LinkOrText({ value, label, locale }: { value: string; label: string; locale: string }) {
+  if (!value) return null;
+  return (
+    <div className="space-y-1.5">
+      <div className={LABEL}>{label}</div>
+      {isHttpsUrl(value) ? (
+        <ExternalLink url={value} locale={locale} className={LINK_PILL}>
+          {hostOf(value)}
+        </ExternalLink>
+      ) : (
+        <p className="whitespace-pre-wrap break-words rounded-[10px] border border-white/5 bg-black/40 px-3 py-2 text-sm leading-6 text-white/80">{value}</p>
+      )}
+    </div>
+  );
+}
+
+/** Points, completed jobs, strikes and blacklist status for an applicant, a selected builder or a
+ *  directory listing — the numbers a poster actually judges reliability on. */
+function ReputationChips({ rep, t }: { rep?: Reputation; t: Translate }) {
+  if (!rep) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      <Chip Icon={Trophy} tone="lime">
+        {t("labels.points")} {rep.points.toString()}
+      </Chip>
+      <Chip Icon={CheckCircle2}>
+        {t("labels.completedCount")} {rep.completed.toString()}
+      </Chip>
+      {rep.strikes > 0n ? (
+        <Chip Icon={AlertTriangle} tone="amber">
+          {t("labels.strikes")} {rep.strikes.toString()}
+        </Chip>
+      ) : null}
+      {rep.blacklisted ? <Chip tone="red">{t("status.blacklisted")}</Chip> : null}
+    </div>
+  );
+}
+
+/** X/Telegram pills for a poster, builder or applicant — omitted entirely for a field nobody set.
+ *  Every handle is self-reported, so a group of them carries a short "verify first" note. */
+function ContactPills({
   contact,
   xLabel,
   tgLabel,
   note,
+  locale,
 }: {
   contact?: { x: string; tg: string };
   xLabel: string;
   tgLabel: string;
   note?: string;
+  locale: string;
 }) {
   if (!contact || (!contact.x && !contact.tg)) return null;
   return (
-    <>
-      {contact.x ? (
-        <DataRow label={xLabel} value={<ExternalLink url={`https://x.com/${contact.x.replace(/^@/, "")}`}>{contact.x}</ExternalLink>} />
-      ) : null}
-      {contact.tg ? (
-        <DataRow label={tgLabel} value={<ExternalLink url={`https://t.me/${contact.tg.replace(/^@/, "")}`}>{contact.tg}</ExternalLink>} />
-      ) : null}
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap gap-1.5">
+        {contact.x ? (
+          <ExternalLink url={`https://x.com/${contact.x.replace(/^@/, "")}`} locale={locale} className={CONTACT_PILL}>
+            <span className="text-white/45">{xLabel}</span> {contact.x}
+          </ExternalLink>
+        ) : null}
+        {contact.tg ? (
+          <ExternalLink url={`https://t.me/${contact.tg.replace(/^@/, "")}`} locale={locale} className={CONTACT_PILL}>
+            <span className="text-white/45">{tgLabel}</span> {contact.tg}
+          </ExternalLink>
+        ) : null}
+      </div>
       {note ? <ContactNote text={note} /> : null}
-    </>
+    </div>
   );
 }
 
@@ -225,19 +382,103 @@ function ContactNote({ text }: { text: string }) {
   );
 }
 
-function cx(...parts: Array<string | false | null | undefined>) {
-  return parts.filter(Boolean).join(" ");
+/** One party on a bounty (poster or builder): who they are, then whatever track record and
+ *  contact details are known about them. */
+function PartyBlock({ label, address, children }: { label: string; address: string; children?: ReactNode }) {
+  return (
+    <div className="space-y-2.5 rounded-[12px] border border-white/[0.07] bg-white/[0.02] p-3">
+      <div className="flex min-w-0 items-center gap-2">
+        <Avatar address={address} className="h-6 w-6" />
+        <span className={LABEL}>{label}</span>
+        <span className="ml-auto truncate font-mono text-xs text-white/75" title={address}>
+          {shortAddr(address)}
+        </span>
+      </div>
+      {children}
+    </div>
+  );
 }
 
-type Translate = (key: string) => string;
-type Tab = "browse" | "post" | "profile" | "guide";
-type GuideRole = "poster" | "builder";
+/** The face of a bounty: category, status, title, reward and time left. Shared by the browse
+ *  cards and the live preview on the Post tab, so a poster sees exactly what builders will see.
+ *  Built from spans only, since on a card it sits inside the expand/collapse button. */
+function BountyFace({
+  t,
+  id,
+  category,
+  status,
+  title,
+  titlePlaceholder,
+  reward,
+  deadline,
+  live,
+  expanded,
+  children,
+}: {
+  t: Translate;
+  id?: number;
+  category: string;
+  status: Status;
+  title: string;
+  titlePlaceholder?: string;
+  reward: string;
+  deadline: number;
+  live: boolean;
+  expanded?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <span className="block space-y-3">
+      <span className="flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-2">
+          <CategoryTag category={category} label={t(CATEGORY_I18N_KEYS[category as Category] ?? "categories.dev")} />
+          {id !== undefined ? <span className="shrink-0 font-mono text-[11px] text-white/35">#{id}</span> : null}
+        </span>
+        <StatusPill status={status} label={t(STATUS_I18N_KEYS[status])} />
+      </span>
+      <span
+        className={cx(
+          "line-clamp-2 min-h-[2.75rem] break-words text-[15px] font-semibold leading-snug",
+          title ? "text-white" : "text-white/30",
+        )}
+      >
+        {title || titlePlaceholder}
+      </span>
+      {children}
+      <span className="flex items-end justify-between gap-3 border-t border-white/5 pt-3">
+        <span className="block min-w-0">
+          <span className={cx("block", LABEL)}>{t("labels.reward")}</span>
+          <span className="mt-1 flex min-w-0 items-center gap-1.5 text-base font-bold text-[#D0FF00]">
+            <Coins className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{reward}</span>
+          </span>
+        </span>
+        <span className="flex shrink-0 items-center gap-1 pb-0.5 text-xs font-medium tabular-nums text-white/60">
+          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+          {deadline ? live ? <Countdown targetTimeMs={deadline * 1000} fallback={formatDeadline(deadline)} /> : <span>{formatDeadline(deadline)}</span> : <span>-</span>}
+          {expanded !== undefined ? (
+            <ChevronDown
+              className={cx("ml-0.5 h-4 w-4 transition-transform duration-200", expanded ? "rotate-180 text-[#D0FF00]" : "text-white/40")}
+              aria-hidden="true"
+            />
+          ) : null}
+        </span>
+      </span>
+    </span>
+  );
+}
 
 const TABS: Array<{ id: Tab; key: string; Icon: LucideIcon }> = [
   { id: "browse", key: "tabs.browse", Icon: LayoutGrid },
   { id: "post", key: "tabs.post", Icon: SquarePen },
   { id: "profile", key: "tabs.profile", Icon: UserRound },
   { id: "guide", key: "tabs.guide", Icon: BookOpen },
+];
+
+const RULES: Array<{ key: string; Icon: LucideIcon }> = [
+  { key: "notices.rules", Icon: AlertTriangle },
+  { key: "notices.reviewTimeout", Icon: Clock },
+  { key: "notices.moderation", Icon: ShieldCheck },
 ];
 
 /** The happy path, one node per guide step. The last node is drawn dashed/amber: it happens
@@ -298,7 +539,7 @@ const GUIDE_STEPS: Record<GuideRole, Array<{ title: string; body: string }>> = {
 
 function SectionTitle({ Icon, children, tone = "text-[#D0FF00]" }: { Icon: LucideIcon; children: string; tone?: string }) {
   return (
-    <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-white/70">
+    <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/70">
       <Icon className={cx("h-4 w-4 shrink-0", tone)} aria-hidden="true" />
       <span className="min-w-0">{children}</span>
     </h4>
@@ -330,23 +571,23 @@ function FlowRail({
     <div className="space-y-2">
       <div className="relative">
         <div aria-hidden="true" className="pointer-events-none absolute top-[17px] h-[3px] sm:top-[21px]" style={{ left: inset, right: inset }}>
-        <svg className="block h-full w-full" viewBox="0 0 100 3" preserveAspectRatio="none">
-          <line x1="0" y1="1.5" x2="100" y2="1.5" stroke="#3A3D42" strokeWidth="3" vectorEffect="non-scaling-stroke" />
-          <g style={{ transform: `scaleX(${progress})`, transformOrigin: "0 0", transition: "transform 700ms ease-out" }}>
-            <line x1="0" y1="1.5" x2="100" y2="1.5" stroke="#D0FF00" strokeOpacity="0.35" strokeWidth="3" vectorEffect="non-scaling-stroke" />
-            <line
-              x1="0"
-              y1="1.5"
-              x2="100"
-              y2="1.5"
-              stroke="#D0FF00"
-              strokeWidth="3"
-              strokeDasharray="2 1.2"
-              vectorEffect="non-scaling-stroke"
-              style={{ strokeDashoffset: -tick * 6.4, transition: playing ? `stroke-dashoffset ${GUIDE_TICK_MS}ms linear` : "none" }}
-            />
-          </g>
-        </svg>
+          <svg className="block h-full w-full" viewBox="0 0 100 3" preserveAspectRatio="none">
+            <line x1="0" y1="1.5" x2="100" y2="1.5" stroke="#3A3D42" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+            <g style={{ transform: `scaleX(${progress})`, transformOrigin: "0 0", transition: "transform 700ms ease-out" }}>
+              <line x1="0" y1="1.5" x2="100" y2="1.5" stroke="#D0FF00" strokeOpacity="0.35" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+              <line
+                x1="0"
+                y1="1.5"
+                x2="100"
+                y2="1.5"
+                stroke="#D0FF00"
+                strokeWidth="3"
+                strokeDasharray="2 1.2"
+                vectorEffect="non-scaling-stroke"
+                style={{ strokeDashoffset: -tick * 6.4, transition: playing ? `stroke-dashoffset ${GUIDE_TICK_MS}ms linear` : "none" }}
+              />
+            </g>
+          </svg>
         </div>
         <div className="relative grid grid-cols-6">
           {FLOW_NODES.map((node, index) => {
@@ -410,7 +651,7 @@ function TrustNode({ Icon, label, detail, primary }: { Icon: LucideIcon; label: 
   return (
     <div
       className={cx(
-        "relative z-10 flex h-full min-w-0 flex-col items-center justify-start gap-1.5 rounded-[10px] border px-1.5 py-2.5 text-center sm:p-3",
+        "relative z-10 flex h-full min-w-0 flex-col items-center justify-start gap-1.5 rounded-[12px] border px-1.5 py-2.5 text-center sm:p-3",
         primary ? "border-[#D0FF00]/60 bg-[#101400]" : "border-[#3A3D42] bg-[#0B0D0E]",
       )}
     >
@@ -442,18 +683,18 @@ function TrustDiagram({ t, tick, playing }: { t: Translate; tick: number; playin
     <div className="space-y-3">
       <div className="relative pt-14 sm:pt-12">
         <div aria-hidden="true" className="pointer-events-none absolute left-[16.667%] right-[16.667%] top-0 h-14 sm:h-12">
-        <svg className="block h-full w-full" viewBox="0 0 100 48" preserveAspectRatio="none">
-          <path
-            d="M0 48 C 0 6, 100 6, 100 48"
-            fill="none"
-            stroke="#FFD166"
-            strokeOpacity="0.9"
-            strokeWidth="1.5"
-            strokeDasharray="5 5"
-            vectorEffect="non-scaling-stroke"
-            style={flow(20)}
-          />
-        </svg>
+          <svg className="block h-full w-full" viewBox="0 0 100 48" preserveAspectRatio="none">
+            <path
+              d="M0 48 C 0 6, 100 6, 100 48"
+              fill="none"
+              stroke="#FFD166"
+              strokeOpacity="0.9"
+              strokeWidth="1.5"
+              strokeDasharray="5 5"
+              vectorEffect="non-scaling-stroke"
+              style={flow(20)}
+            />
+          </svg>
         </div>
         <div className="absolute inset-x-0 top-0 flex justify-center px-6">
           <span className="rounded-full border border-[#FFD166]/45 bg-[#1A1305] px-2.5 py-1 text-center text-[10px] font-semibold leading-tight text-[#FFD166] sm:text-[11px]">
@@ -462,20 +703,20 @@ function TrustDiagram({ t, tick, playing }: { t: Translate; tick: number; playin
         </div>
         <div className="relative grid grid-cols-3">
           <div aria-hidden="true" className="pointer-events-none absolute left-[16.667%] right-[16.667%] top-1/2 h-[3px] -translate-y-1/2">
-          <svg className="block h-full w-full" viewBox="0 0 100 3" preserveAspectRatio="none">
-            <line x1="0" y1="1.5" x2="100" y2="1.5" stroke="#D0FF00" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-            <line
-              x1="0"
-              y1="1.5"
-              x2="100"
-              y2="1.5"
-              stroke="#070808"
-              strokeWidth="2"
-              strokeDasharray="1 7"
-              vectorEffect="non-scaling-stroke"
-              style={flow(16)}
-            />
-          </svg>
+            <svg className="block h-full w-full" viewBox="0 0 100 3" preserveAspectRatio="none">
+              <line x1="0" y1="1.5" x2="100" y2="1.5" stroke="#D0FF00" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+              <line
+                x1="0"
+                y1="1.5"
+                x2="100"
+                y2="1.5"
+                stroke="#070808"
+                strokeWidth="2"
+                strokeDasharray="1 7"
+                vectorEffect="non-scaling-stroke"
+                style={flow(16)}
+              />
+            </svg>
           </div>
           <div className="px-1.5 sm:px-4">
             <TrustNode Icon={Megaphone} label={t("guide.trust.poster")} />
@@ -510,19 +751,19 @@ function TrustDiagram({ t, tick, playing }: { t: Translate; tick: number; playin
  *  status only, and that every contact handle is self-reported. */
 function SafetyPanel({ t }: { t: Translate }) {
   return (
-    <div className="space-y-3 rounded-[12px] border border-[#FFD166]/35 bg-gradient-to-b from-[#1A1305] to-black p-3 sm:p-4">
+    <div className="space-y-3 rounded-[16px] border border-[#FFD166]/30 bg-gradient-to-b from-[#1A1305] to-black p-4">
       <SectionTitle Icon={ShieldAlert} tone="text-[#FFD166]">
         {t("safety.title")}
       </SectionTitle>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <div className="rounded-[10px] border border-white/10 bg-black/40 p-3">
+        <div className="rounded-[12px] border border-white/10 bg-black/40 p-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <Database className="h-4 w-4 shrink-0 text-[#D0FF00]" aria-hidden="true" />
             <span className="min-w-0">{t("safety.onchain.title")}</span>
           </div>
           <p className="mt-1.5 text-xs leading-5 text-white/65">{t("safety.onchain.body")}</p>
         </div>
-        <div className="rounded-[10px] border border-white/10 bg-black/40 p-3">
+        <div className="rounded-[12px] border border-white/10 bg-black/40 p-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <UserRound className="h-4 w-4 shrink-0 text-[#FFD166]" aria-hidden="true" />
             <span className="min-w-0">{t("safety.contact.title")}</span>
@@ -531,8 +772,8 @@ function SafetyPanel({ t }: { t: Translate }) {
         </div>
       </div>
       <div className="space-y-2">
-        <div className="text-xs font-semibold uppercase tracking-wide text-[#FFD166]">{t("safety.check.title")}</div>
-        <ul className="space-y-2">
+        <div className="text-xs font-semibold uppercase tracking-wider text-[#FFD166]">{t("safety.check.title")}</div>
+        <ul className="grid gap-2 sm:grid-cols-2">
           {SAFETY_CHECKS.map((key) => (
             <li key={key} className="flex items-start gap-2 text-xs leading-5 text-white/75">
               <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D0FF00]" aria-hidden="true" />
@@ -575,19 +816,27 @@ function GuideView({ t }: { t: Translate }) {
   return (
     <div className="space-y-5">
       <div className="space-y-1">
-        <h3 className="text-base font-semibold uppercase text-white sm:text-lg">{t("guide.title")}</h3>
+        <h3 className="text-base font-bold uppercase tracking-wide text-white sm:text-lg">{t("guide.title")}</h3>
         <p className="text-sm leading-6 text-white/60">{t("guide.subtitle")}</p>
       </div>
 
-      <div className="space-y-4 rounded-[12px] border border-white/10 bg-[#0B0D0E] p-3 sm:p-4">
+      <div className={cx("space-y-4 p-3 sm:p-4", PANEL)}>
         <div className="flex items-center justify-between gap-2">
-          <div className="grid min-w-0 grid-cols-2 gap-1 rounded-[8px] border border-white/10 bg-black/50 p-1">
-            <Button size="sm" variant={role === "poster" ? "default" : "ghost"} onClick={() => switchRole("poster")}>
-              {t("guide.role.poster")}
-            </Button>
-            <Button size="sm" variant={role === "builder" ? "default" : "ghost"} onClick={() => switchRole("builder")}>
-              {t("guide.role.builder")}
-            </Button>
+          <div className="grid min-w-0 grid-cols-2 gap-1 rounded-[12px] border border-white/10 bg-white/[0.03] p-1">
+            {(["poster", "builder"] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={role === item}
+                onClick={() => switchRole(item)}
+                className={cx(
+                  "h-8 min-w-0 truncate rounded-[8px] px-3 text-[11px] font-semibold uppercase tracking-wide transition-colors sm:text-xs",
+                  role === item ? "bg-[#D0FF00] text-black" : "text-white/60 hover:bg-white/5 hover:text-white",
+                )}
+              >
+                {t(item === "poster" ? "guide.role.poster" : "guide.role.builder")}
+              </button>
+            ))}
           </div>
           <Button
             size="sm"
@@ -613,7 +862,7 @@ function GuideView({ t }: { t: Translate }) {
                   type="button"
                   onClick={() => pick(index)}
                   className={cx(
-                    "flex w-full items-start gap-3 rounded-[10px] border p-3 text-left transition-colors duration-300",
+                    "flex w-full items-start gap-3 rounded-[12px] border p-3 text-left transition-colors duration-300",
                     isActive ? "border-[#D0FF00]/55 bg-[#101400]" : "border-white/10 bg-black/30 hover:border-white/20",
                   )}
                 >
@@ -640,7 +889,7 @@ function GuideView({ t }: { t: Translate }) {
         <SectionTitle Icon={RotateCcw}>{t("guide.detours.title")}</SectionTitle>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {GUIDE_DETOURS.map((detour) => (
-            <div key={detour.key} className="flex items-start gap-2.5 rounded-[10px] border border-white/10 bg-black/30 p-3">
+            <div key={detour.key} className="flex items-start gap-2.5 rounded-[12px] border border-white/10 bg-black/30 p-3">
               <detour.Icon className={cx("mt-0.5 h-4 w-4 shrink-0", detour.tone)} aria-hidden="true" />
               <span className="min-w-0 text-xs leading-5 text-white/75">{t(detour.key)}</span>
             </div>
@@ -648,7 +897,7 @@ function GuideView({ t }: { t: Translate }) {
         </div>
       </div>
 
-      <div className="space-y-3 rounded-[12px] border border-white/10 bg-[#0B0D0E] p-3 sm:p-4">
+      <div className={cx("space-y-3 p-3 sm:p-4", PANEL)}>
         <SectionTitle Icon={Database}>{t("guide.trust.title")}</SectionTitle>
         <TrustDiagram t={t} tick={tick} playing={playing} />
       </div>
@@ -659,8 +908,8 @@ function GuideView({ t }: { t: Translate }) {
         <SectionTitle Icon={Clock}>{t("guide.limits.title")}</SectionTitle>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {GUIDE_LIMITS.map((item) => (
-            <div key={item.label} className="flex min-w-0 flex-col justify-between gap-2 rounded-[8px] border border-[#303236] bg-[#0B0D0E] p-3">
-              <div className="break-words text-[11px] font-medium uppercase leading-4 text-[#84888C]">{t(item.label)}</div>
+            <div key={item.label} className="flex min-w-0 flex-col justify-between gap-2 rounded-[12px] border border-white/10 bg-[#0A0C0D] p-3">
+              <div className="break-words text-[11px] font-medium uppercase leading-4 text-white/50">{t(item.label)}</div>
               <div className="break-words text-base font-semibold leading-snug text-[#D0FF00]">{t(item.value)}</div>
             </div>
           ))}
@@ -672,14 +921,18 @@ function GuideView({ t }: { t: Translate }) {
 
 export default function Component() {
   const sdk = useFlapSdk({ chainId: CHAIN_ID });
-  const { wallet, i18n, context } = sdk;
+  const { wallet, i18n } = sdk;
   const t = i18n.t;
+  const locale = i18n.locale;
 
   const [tab, setTab] = useState<Tab>("browse");
   const [browseView, setBrowseView] = useState<"bounties" | "builders">("bounties");
   const [bounties, setBounties] = useState<Bounty[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Read failures are kept apart from transaction errors: nothing was signed, so the message must
+  // not tell the user to check their wallet, and it offers a retry instead.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [txState, setTxState] = useState<TxButtonState>("idle");
   const [activeId, setActiveId] = useState<number | null>(null);
   const [proofDraftId, setProofDraftId] = useState<number | null>(null);
@@ -695,8 +948,8 @@ export default function Component() {
   const [contacts, setContacts] = useState<Record<string, { x: string; tg: string }>>({});
   const [posterReports, setPosterReports] = useState<Record<string, bigint>>({});
   const [posterHistory, setPosterHistory] = useState<Record<string, { approved: number; rejected: number } | "unavailable">>({});
-  const [reputations, setReputations] = useState<Record<string, { points: bigint; completed: bigint; strikes: bigint; blacklisted: boolean }>>({});
-  const [categoryFilter, setCategoryFilter] = useState<"All" | (typeof CATEGORIES)[number]>("All");
+  const [reputations, setReputations] = useState<Record<string, Reputation>>({});
+  const [categoryFilter, setCategoryFilter] = useState<"All" | Category>("All");
   const [bountyLimit, setBountyLimit] = useState(PAGE_SIZE);
   const [bountyTotal, setBountyTotal] = useState(0);
   const [builderLimit, setBuilderLimit] = useState(PAGE_SIZE);
@@ -724,15 +977,10 @@ export default function Component() {
   const [postTitle, setPostTitle] = useState("");
   const [postBrief, setPostBrief] = useState("");
   const [postReward, setPostReward] = useState("");
-  const [postCategory, setPostCategory] = useState<(typeof CATEGORIES)[number]>("Dev");
+  const [postCategory, setPostCategory] = useState<Category>("Dev");
   const [postDeadline, setPostDeadline] = useState("");
 
-  const [profile, setProfile] = useState<{
-    points: bigint;
-    completed: bigint;
-    strikes: bigint;
-    blacklisted: boolean;
-  } | null>(null);
+  const [profile, setProfile] = useState<Reputation | null>(null);
   const [profileAvailable, setProfileAvailable] = useState(false);
   const [profileRate, setProfileRate] = useState("");
   const [profileSkills, setProfileSkills] = useState("");
@@ -761,6 +1009,7 @@ export default function Component() {
     }
     setLoading(true);
     setError(null);
+    setLoadError(null);
     try {
       const count = await sdk.readContract<bigint>({
         address: CONTRACT_ADDRESS,
@@ -811,12 +1060,12 @@ export default function Component() {
           return next;
         });
       }
-    } catch (nextError) {
-      setError(handleTxError(nextError, txErrorMessages));
+    } catch {
+      setLoadError(t("errors.loadFailed"));
     } finally {
       setLoading(false);
     }
-  }, [sdk, txErrorMessages, wallet.address, bountyLimit]);
+  }, [sdk, t, wallet.address, bountyLimit]);
 
   /** Fetches and caches an address's X/Telegram handles once — same address across many
    *  bounties costs one read, not one per appearance. */
@@ -959,12 +1208,12 @@ export default function Component() {
         void ensureContact(addr);
         void ensureBuilderProfile(addr);
       });
-    } catch (nextError) {
-      setError(handleTxError(nextError, txErrorMessages));
+    } catch {
+      setLoadError(t("errors.loadFailed"));
     } finally {
       setBuildersLoading(false);
     }
-  }, [sdk, txErrorMessages, builderLimit]);
+  }, [sdk, t, builderLimit]);
 
   /** The rest of a builder's listing beyond X/TG (already cached by ensureContact) and
    *  points/completed/strikes (already cached by ensureReputation) — kept separate since this
@@ -1018,10 +1267,10 @@ export default function Component() {
       setProfileGithub(github);
       setProfilePortfolio(portfolio);
       setProfileLoadedFor(wallet.address.toLowerCase());
-    } catch (nextError) {
-      setError(handleTxError(nextError, txErrorMessages));
+    } catch {
+      setLoadError(t("errors.loadFailed"));
     }
-  }, [sdk, txErrorMessages, wallet.address]);
+  }, [sdk, t, wallet.address]);
 
   useEffect(() => {
     setProfileLoadedFor(null);
@@ -1076,10 +1325,17 @@ export default function Component() {
     () => (categoryFilter === "All" ? visibleBounties : visibleBounties.filter((b) => b.category === categoryFilter)),
     [visibleBounties, categoryFilter],
   );
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { All: visibleBounties.length };
+    CATEGORIES.forEach((category) => {
+      counts[category] = visibleBounties.filter((b) => b.category === category).length;
+    });
+    return counts;
+  }, [visibleBounties]);
 
   const canWrite = IS_LIVE && wallet.isConnected && !wallet.isWrongNetwork;
 
-  async function runWrite(functionName: string, args: readonly unknown[], id: number, successMessage: string): Promise<boolean> {
+  async function runWrite(functionName: string, args: unknown[], id: number, successMessage: string): Promise<boolean> {
     setActiveId(id);
     setError(null);
     try {
@@ -1101,6 +1357,13 @@ export default function Component() {
     } finally {
       setActiveId(null);
     }
+  }
+
+  function retryLoad() {
+    setLoadError(null);
+    void loadBounties();
+    if (tab === "browse" && browseView === "builders") void loadBuilders();
+    if (tab === "profile") void loadProfile();
   }
 
   async function submitPost() {
@@ -1215,8 +1478,8 @@ export default function Component() {
         void ensureContact(addr);
         void ensureReputation(addr);
       });
-    } catch (nextError) {
-      setError(handleTxError(nextError, txErrorMessages));
+    } catch {
+      setLoadError(t("errors.loadFailed"));
     } finally {
       setApplicantsLoading(false);
     }
@@ -1234,612 +1497,770 @@ export default function Component() {
     }
   }
 
+  const contactRequiredAlert =
+    wallet.isConnected && myHasContact === false ? (
+      <Alert tone="warning">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>{t("errors.contactRequired")}</span>
+          <Button size="sm" variant="outline" onClick={() => setTab("profile")}>
+            {t("tabs.profile")}
+          </Button>
+        </div>
+      </Alert>
+    ) : null;
+
+  const previewDeadline = postDeadline ? Math.floor(new Date(`${postDeadline}T23:59:59Z`).getTime() / 1000) || 0 : 0;
+
   return (
-    <div className="min-h-screen w-full space-y-4 p-3 sm:p-6">
-      <Card className="overflow-hidden">
-        <CardHeader className="relative border-b border-white/10 bg-[radial-gradient(120%_140%_at_0%_0%,rgba(208,255,0,0.10),transparent_55%)]">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex min-w-0 items-start gap-3">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] border border-[#D0FF00]/50 bg-[#101400] text-[#D0FF00] shadow-[0_0_28px_-10px_rgba(208,255,0,0.9)]">
-                <Hammer className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <CardTitle className="tracking-wide">{t("app.title")}</CardTitle>
-                <p className="mt-1.5 max-w-xl text-sm font-medium leading-6 text-white/60">{t("app.subtitle")}</p>
-                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D0FF00]/30 bg-[#101400]/70 px-2.5 py-1 text-[11px] font-semibold text-[#D0FF00]">
-                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    {t("hero.pointsOnly")}
-                  </span>
-                  <ExternalLink url={OFFICIAL_X_URL} className="text-xs text-white/45 underline">
-                    {t("actions.followX")}
-                  </ExternalLink>
+    <div className="min-h-screen w-full p-3 sm:p-6">
+      <div className="mx-auto w-full max-w-6xl space-y-4">
+        <section className="relative overflow-hidden rounded-[20px] border border-white/10 bg-[#070808]">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(90%_130%_at_0%_0%,rgba(208,255,0,0.16),transparent_55%),radial-gradient(60%_100%_at_100%_0%,rgba(46,222,219,0.08),transparent_60%)]"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.03)_1px,transparent_1px)] bg-[length:32px_32px] [mask-image:linear-gradient(to_bottom,black,transparent)]"
+          />
+          <div className="relative space-y-4 p-4 sm:p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-gradient-to-br from-[#E4FF5C] to-[#9BC400] text-black shadow-[0_10px_30px_-10px_rgba(208,255,0,0.85)] sm:h-12 sm:w-12 sm:rounded-[14px]">
+                  <Hammer className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="break-words text-base font-bold uppercase leading-tight tracking-wide text-white sm:text-2xl">{t("app.title")}</h2>
+                  <p className="mt-0.5 hidden text-sm leading-6 text-white/60 sm:block">{t("app.subtitle")}</p>
                 </div>
               </div>
+              <div className="shrink-0">
+                {wallet.isConnected ? (
+                  <span
+                    className={cx(
+                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold",
+                      wallet.isWrongNetwork ? "border-[#FFD166]/40 bg-[#1A1305] text-[#FFD166]" : "border-[#D0FF00]/30 bg-[#101400] text-[#D0FF00]",
+                    )}
+                    title={wallet.address}
+                  >
+                    <span aria-hidden="true" className={cx("h-1.5 w-1.5 rounded-full", wallet.isWrongNetwork ? "bg-[#FFD166]" : "bg-[#D0FF00]")} />
+                    {shortAddr(wallet.address ?? "")}
+                  </span>
+                ) : (
+                  <Button size="sm" onClick={() => wallet.connect()}>
+                    {t("actions.connect")}
+                  </Button>
+                )}
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              {wallet.isConnected ? (
-                <StatusBadge tone={wallet.isWrongNetwork ? "warning" : "success"}>
-                  <AddressLink address={wallet.address} explorerBaseUrl={context.explorerBaseUrl} />
-                </StatusBadge>
-              ) : (
-                <Button size="sm" onClick={() => wallet.connect()}>
-                  {t("actions.connect")}
-                </Button>
-              )}
+            <p className="text-xs leading-5 text-white/60 sm:hidden">{t("app.subtitle")}</p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D0FF00]/30 bg-[#101400]/80 px-2.5 py-1 text-[11px] font-semibold text-[#D0FF00]">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {t("hero.pointsOnly")}
+              </span>
+              <ExternalLink url={OFFICIAL_X_URL} locale={locale} className="text-xs text-white/50 hover:text-[#D0FF00]">
+                {t("actions.followX")}
+              </ExternalLink>
+            </div>
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <StatTile Icon={Coins} label={t("stats.open")} value={String(openCount)} tone="lime" />
+              <StatTile Icon={Users} label={t("stats.builders")} value={String(builderCount)} />
+              <StatTile Icon={CheckCircle2} label={t("stats.completed")} value={String(completedCount)} tone="cyan" />
             </div>
           </div>
-        </CardHeader>
+        </section>
 
-        <CardContent className="space-y-4 pt-4 sm:pt-5">
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-[10px] border border-[#FFD166]/35 bg-[#1A1305]/70 p-3">
-            <ShieldAlert className="h-4 w-4 shrink-0 self-start text-[#FFD166] sm:self-center" aria-hidden="true" />
-            <div className="min-w-0 flex-1 basis-[220px] text-xs leading-5 text-[#FFD166]">
-              <span className="font-semibold">{t("safety.strip.title")}</span> <span className="text-[#FFD166]/85">{t("safety.strip.body")}</span>
-            </div>
+        <div className="flex items-start gap-2.5 rounded-[14px] border border-[#FFD166]/25 bg-[#FFD166]/5 px-3 py-2.5 sm:items-center sm:px-4">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#FFD166] sm:mt-0" aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] leading-[18px] text-[#FFD166]/85 sm:text-xs sm:leading-5">
+              <span className="font-semibold text-[#FFD166]">{t("safety.strip.title")}</span> {t("safety.strip.body")}
+            </p>
             {tab !== "guide" ? (
-              <Button size="sm" variant="ghost" className="ml-auto shrink-0 text-[#FFD166] hover:text-[#FFD166]" onClick={() => setTab("guide")}>
+              <button
+                type="button"
+                onClick={() => setTab("guide")}
+                className="mt-1 text-[11px] font-semibold uppercase tracking-wide text-[#FFD166] hover:underline sm:hidden"
+              >
                 {t("actions.readGuide")}
-              </Button>
+              </button>
             ) : null}
           </div>
-
-          <div className="grid grid-cols-3 gap-2">
-            <Metric label={t("stats.open")} value={String(openCount)} tone="primary" />
-            <Metric label={t("stats.builders")} value={String(builderCount)} />
-            <Metric label={t("stats.completed")} value={String(completedCount)} tone="success" />
-          </div>
-
-          <div className="grid grid-cols-4 gap-1 rounded-[10px] border border-white/10 bg-black/50 p-1">
-            {TABS.map((item) => (
-              <Button
-                key={item.id}
-                variant={tab === item.id ? "default" : "ghost"}
-                size="sm"
-                className="min-w-0 px-1.5 sm:px-3"
-                onClick={() => setTab(item.id)}
-              >
-                <item.Icon className="hidden h-3.5 w-3.5 shrink-0 sm:block" aria-hidden="true" />
-                <span className="truncate">{t(item.key)}</span>
-              </Button>
-            ))}
-          </div>
-
-          {!IS_LIVE ? <Alert tone="warning">{t("states.notLiveYet")}</Alert> : null}
-          {wallet.isConnected && wallet.isWrongNetwork ? (
-            <Alert tone="warning">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span>{t("errors.wrongNetwork")}</span>
-                <Button size="sm" variant="outline" onClick={() => void wallet.switchChain()}>
-                  {wallet.requiredChainLabel}
-                </Button>
-              </div>
-            </Alert>
+          {tab !== "guide" ? (
+            <button
+              type="button"
+              onClick={() => setTab("guide")}
+              className="hidden shrink-0 rounded-[6px] px-1 text-xs font-semibold uppercase tracking-wide text-[#FFD166] hover:underline sm:block"
+            >
+              {t("actions.readGuide")}
+            </button>
           ) : null}
-          {error ? <Alert tone="danger">{error}</Alert> : null}
+        </div>
 
-          {tab === "browse" ? (
-            <div className="space-y-2">
-              <div className="grid grid-cols-2 gap-1 rounded-[10px] border border-white/10 bg-black/40 p-1">
-                <Button
-                  variant={browseView === "bounties" ? "secondary" : "ghost"}
-                  size="sm"
-                  className={browseView === "bounties" ? "text-[#D0FF00]" : "text-white/55"}
-                  onClick={() => setBrowseView("bounties")}
-                >
-                  <Coins className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  {t("labels.bounties")}
-                </Button>
-                <Button
-                  variant={browseView === "builders" ? "secondary" : "ghost"}
-                  size="sm"
-                  className={browseView === "builders" ? "text-[#D0FF00]" : "text-white/55"}
-                  onClick={() => setBrowseView("builders")}
-                >
-                  <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  {t("tabs.builders")}
-                </Button>
+        <nav className="grid grid-cols-4 gap-1 rounded-[14px] border border-white/10 bg-white/[0.03] p-1">
+          {TABS.map((item) => {
+            const on = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={on ? "page" : undefined}
+                onClick={() => setTab(item.id)}
+                className={cx(
+                  "flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-[10px] px-1.5 text-[11px] font-semibold uppercase tracking-wide transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D0FF00]/45 sm:text-xs",
+                  on ? "bg-[#D0FF00] text-black shadow-[0_8px_24px_-12px_rgba(208,255,0,0.9)]" : "text-white/55 hover:bg-white/5 hover:text-white",
+                )}
+              >
+                <item.Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t(item.key)}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {!IS_LIVE ? <Alert tone="warning">{t("states.notLiveYet")}</Alert> : null}
+        {wallet.isConnected && wallet.isWrongNetwork ? (
+          <Alert tone="warning">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{t("errors.wrongNetwork")}</span>
+              <Button size="sm" variant="outline" onClick={() => void wallet.switchChain()}>
+                {wallet.requiredChainLabel}
+              </Button>
+            </div>
+          </Alert>
+        ) : null}
+        {error ? <Alert tone="danger">{error}</Alert> : null}
+        {loadError ? (
+          <Alert tone="danger">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{loadError}</span>
+              <Button size="sm" variant="outline" onClick={retryLoad}>
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                {t("actions.retry")}
+              </Button>
+            </div>
+          </Alert>
+        ) : null}
+
+        {tab === "browse" ? (
+          <div className="space-y-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="grid grid-cols-2 gap-1 rounded-[12px] border border-white/10 bg-white/[0.03] p-1 sm:w-72">
+                {(["bounties", "builders"] as const).map((view) => {
+                  const on = browseView === view;
+                  const ViewIcon = view === "bounties" ? Coins : Users;
+                  return (
+                    <button
+                      key={view}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setBrowseView(view)}
+                      className={cx(
+                        "flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-[8px] text-xs font-semibold transition-colors",
+                        on ? "bg-white/10 text-[#D0FF00]" : "text-white/55 hover:text-white",
+                      )}
+                    >
+                      <ViewIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{t(view === "bounties" ? "labels.bounties" : "tabs.builders")}</span>
+                    </button>
+                  );
+                })}
               </div>
-
               {browseView === "bounties" ? (
-                <>
-                  {wallet.isConnected && myHasContact === false ? (
-                    <Alert tone="warning">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span>{t("errors.contactRequired")}</span>
-                        <Button size="sm" variant="outline" onClick={() => setTab("profile")}>
-                          {t("tabs.profile")}
-                        </Button>
-                      </div>
-                    </Alert>
-                  ) : null}
-                  <div className="flex flex-wrap gap-1.5">
-                    {(["All", ...CATEGORIES] as const).map((cat) => (
+                <div className="flex flex-wrap gap-1.5">
+                  {(["All", ...CATEGORIES] as const).map((cat) => {
+                    const on = categoryFilter === cat;
+                    return (
                       <button
                         key={cat}
                         type="button"
+                        aria-pressed={on}
                         onClick={() => setCategoryFilter(cat)}
                         className={cx(
-                          "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
-                          categoryFilter === cat
-                            ? "border-[#D0FF00] bg-[#D0FF00] text-black"
-                            : "border-white/15 bg-black/40 text-white/70 hover:border-[#D0FF00]/60 hover:text-[#D0FF00]",
+                          "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
+                          on ? "border-[#D0FF00] bg-[#D0FF00] text-black" : "border-white/10 bg-white/[0.03] text-white/65 hover:border-white/25 hover:text-white",
                         )}
                       >
                         {cat === "All" ? t("categories.all") : t(CATEGORY_I18N_KEYS[cat])}
+                        <span className={cx("rounded-full px-1.5 text-[10px] tabular-nums", on ? "bg-black/15 text-black" : "bg-white/10 text-white/60")}>
+                          {categoryCounts[cat] ?? 0}
+                        </span>
                       </button>
-                    ))}
-                  </div>
-                  {loading ? <Alert>{t("states.loading")}</Alert> : null}
-                  {!loading && filteredBounties.length === 0 ? (
-                    <div className="flex flex-col items-center gap-2 rounded-[12px] border border-dashed border-white/15 bg-black/20 px-4 py-8 text-center">
-                      <Coins className="h-6 w-6 text-white/30" aria-hidden="true" />
-                      <p className="text-sm text-white/60">{t("states.noBounties")}</p>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="flex gap-1.5">
+                  {[false, true].map((onlyOpen) => {
+                    const on = openForWorkOnly === onlyOpen;
+                    return (
+                      <button
+                        key={String(onlyOpen)}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => setOpenForWorkOnly(onlyOpen)}
+                        className={cx(
+                          "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
+                          on ? "border-[#D0FF00] bg-[#D0FF00] text-black" : "border-white/10 bg-white/[0.03] text-white/65 hover:border-white/25 hover:text-white",
+                        )}
+                      >
+                        {onlyOpen ? <span aria-hidden="true" className={cx("h-1.5 w-1.5 rounded-full", on ? "bg-black" : "bg-[#D0FF00]")} /> : null}
+                        {onlyOpen ? t("labels.openForWork") : t("categories.all")}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {browseView === "bounties" ? (
+              <>
+                {contactRequiredAlert}
+                {loading && bounties.length === 0 ? <SkeletonCards label={t("states.loading")} /> : null}
+                {loading && bounties.length > 0 ? (
+                  <p className="flex items-center gap-2 text-xs text-white/50" role="status">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    {t("states.loading")}
+                  </p>
+                ) : null}
+                {!loading && !loadError && filteredBounties.length === 0 ? (
+                  <EmptyState
+                    Icon={Coins}
+                    text={t("states.noBounties")}
+                    action={
                       <Button size="sm" variant="outline" onClick={() => setTab("post")}>
                         {t("tabs.post")}
                       </Button>
-                    </div>
-                  ) : null}
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    }
+                  />
+                ) : null}
+                <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {filteredBounties.map((bounty) => {
-                const mine = wallet.address?.toLowerCase();
-                const isPoster = mine && bounty.poster.toLowerCase() === mine;
-                const isBuilder = mine && bounty.builder.toLowerCase() === mine;
-                const busy = activeId === bounty.id && txState !== "idle" && txState !== "failed";
-                const applicantList = applicants[bounty.id] ?? [];
-                const isExpanded = expandedBountyId === bounty.id;
-                const nowUnix = nowSec;
-                const claimableAtUnix = bounty.submittedAt + REVIEW_TIMEOUT_SECONDS;
-                const canClaimAbandoned = nowUnix >= claimableAtUnix;
-                const hasSelectLeadTime = bounty.deadline - nowUnix >= MIN_SELECT_LEAD_TIME_SECONDS;
-                const deadlinePassed = nowUnix >= bounty.deadline;
-                return (
-                  <div
-                    key={bounty.id}
-                    className={cx(
-                      "group self-start rounded-[14px] border bg-gradient-to-b from-[#0E1011] to-black p-3 transition-colors duration-200 hover:border-[#D0FF00]/45",
-                      isExpanded ? "border-[#D0FF00]/45" : "border-white/10",
-                    )}
-                  >
-                    <div className="cursor-pointer" onClick={() => setExpandedBountyId(isExpanded ? null : bounty.id)}>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-semibold text-white">{bounty.title}</div>
-                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                            <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-semibold uppercase text-white/60">
-                              {t(CATEGORY_I18N_KEYS[bounty.category as (typeof CATEGORIES)[number]] ?? "categories.dev")}
-                            </span>
-                            <span className="text-[10px] font-semibold text-white/45">#{bounty.id}</span>
-                          </div>
-                        </div>
-                        <StatusBadge tone={STATUS_TONE[bounty.status]}>{t(STATUS_I18N_KEYS[bounty.status])}</StatusBadge>
-                      </div>
-                      <div className="mt-3 flex items-center justify-between gap-2 rounded-[8px] border border-white/10 bg-black/40 px-2.5 py-2 text-xs">
-                        <span className="flex min-w-0 items-center gap-1.5 font-semibold text-[#D0FF00]">
-                          <Coins className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          <span className="truncate">{bounty.rewardLabel}</span>
-                        </span>
-                        <span className="flex shrink-0 items-center gap-1 text-white/55">
-                          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                          {bounty.status === 0 || bounty.status === 1 || bounty.status === 2 ? (
-                            <Countdown targetTimeMs={bounty.deadline * 1000} fallback={formatDeadline(bounty.deadline)} />
-                          ) : (
-                            <span>{formatDeadline(bounty.deadline)}</span>
-                          )}
-                          <ChevronDown
-                            className={cx("ml-0.5 h-3.5 w-3.5 text-white/45 transition-transform duration-200 group-hover:text-[#D0FF00]", isExpanded && "rotate-180")}
-                            aria-hidden="true"
-                          />
-                        </span>
-                      </div>
-                    </div>
-                    {!isExpanded ? null : (
-                    <div className="mt-2 space-y-2 border-t border-white/10 pt-2">
-                    <LinkOrText value={bounty.briefLink} label={t("labels.brief")} />
-                    <DataRow label={t("labels.poster")} value={<AddressLink address={bounty.poster} explorerBaseUrl={context.explorerBaseUrl} />} />
-                    <ContactLinks contact={contacts[bounty.poster.toLowerCase()]} xLabel={t("labels.x")} tgLabel={t("labels.telegram")} note={t("safety.contactNote")} />
-                    {(posterReports[bounty.poster.toLowerCase()] ?? 0n) > 0n ? (
-                      <DataRow
-                        label={t("labels.nonPaymentReports")}
-                        value={<StatusBadge tone="danger">{posterReports[bounty.poster.toLowerCase()]!.toString()}</StatusBadge>}
-                      />
-                    ) : null}
-                    {posterHistory[bounty.poster.toLowerCase()] === "unavailable" ? (
-                      <p className="text-xs text-white/45">{t("states.posterHistoryUnavailable")}</p>
-                    ) : posterHistory[bounty.poster.toLowerCase()] ? (
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/55">
-                        <span>
-                          {t("labels.approved")} {(posterHistory[bounty.poster.toLowerCase()] as { approved: number; rejected: number }).approved}
-                        </span>
-                        <span>
-                          {t("labels.rejected")} {(posterHistory[bounty.poster.toLowerCase()] as { approved: number; rejected: number }).rejected}
-                        </span>
-                      </div>
-                    ) : null}
-                    {bounty.builder !== ZERO_ADDRESS ? (
-                      <>
-                        <DataRow label={t("labels.builder")} value={<AddressLink address={bounty.builder} explorerBaseUrl={context.explorerBaseUrl} />} />
-                        <ReputationLine
-                          rep={reputations[bounty.builder.toLowerCase()]}
-                          pointsLabel={t("labels.points")}
-                          completedLabel={t("labels.completedCount")}
-                          strikesLabel={t("labels.strikes")}
-                          blacklistedLabel={t("status.blacklisted")}
-                        />
-                        <ContactLinks contact={contacts[bounty.builder.toLowerCase()]} xLabel={t("labels.x")} tgLabel={t("labels.telegram")} note={t("safety.contactNote")} />
-                      </>
-                    ) : null}
-                    {bounty.status >= 2 ? <LinkOrText value={bounty.proofLink} label={t("labels.proof")} /> : null}
-
-                    {(bounty.status === 0 || bounty.status === 1) && deadlinePassed ? (
-                      <TxButton
-                        className="mt-2 w-full"
-                        idleLabel={t("actions.markExpired")}
-                        state={activeId === bounty.id ? txState : "idle"}
-                        onClick={() => void runWrite("markExpired", [BigInt(bounty.id)], bounty.id, t("messages.markExpiredSuccess"))}
-                        disabled={!canWrite || busy}
-                      />
-                    ) : null}
-                    {bounty.status === 1 && deadlinePassed ? <p className="text-xs text-white/45">{t("states.markExpiredStrikes")}</p> : null}
-
-                    {bounty.status === 0 && isPoster ? (
-                      <div className="mt-2 space-y-2">
-                        <div className="grid grid-cols-2 gap-2">
-                          <Button size="sm" variant="outline" onClick={() => void toggleApplicants(bounty.id)}>
-                            {t("actions.viewApplicants")}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => void runWrite("cancelBounty", [BigInt(bounty.id)], bounty.id, t("messages.cancelSuccess"))}
-                            disabled={!canWrite || busy}
-                          >
-                            {t("actions.cancel")}
-                          </Button>
-                        </div>
-                        {!hasSelectLeadTime && !deadlinePassed ? <p className="text-xs text-white/45">{t("states.tooCloseToSelect")}</p> : null}
-                        {applicantsOpenId === bounty.id ? (
-                          <div className="space-y-1.5 rounded-[10px] border border-white/10 bg-black/30 p-2">
-                            {applicantsLoading ? <div className="text-xs text-white/55">{t("states.loading")}</div> : null}
-                            {!applicantsLoading && applicantList.length === 0 ? <div className="text-xs text-white/45">{t("states.noApplicants")}</div> : null}
-                            {applicantList.length > 0 ? <ContactNote text={t("safety.applicantNote")} /> : null}
-                            {applicantList.map((applicant) => {
-                              const c = contacts[applicant.toLowerCase()];
-                              return (
-                                <div key={applicant} className="space-y-1 border-b border-white/5 pb-1.5 last:border-0 last:pb-0">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <AddressLink address={applicant} explorerBaseUrl={context.explorerBaseUrl} />
-                                    <div className="flex gap-1.5">
-                                      <Button size="sm" variant="outline" onClick={() => void removeApplicant(bounty.id, applicant)} disabled={!canWrite || busy}>
-                                        {t("actions.removeApplicant")}
-                                      </Button>
-                                      <Button size="sm" onClick={() => void selectApplicant(bounty.id, applicant)} disabled={!canWrite || busy || !hasSelectLeadTime}>
-                                        {t("actions.select")}
-                                      </Button>
-                                    </div>
-                                  </div>
-                                  {c?.x ? (
-                                    <div className="text-xs">
-                                      <ExternalLink url={`https://x.com/${c.x.replace(/^@/, "")}`}>{c.x}</ExternalLink>
-                                    </div>
-                                  ) : null}
-                                  {c?.tg ? (
-                                    <div className="text-xs">
-                                      <ExternalLink url={`https://t.me/${c.tg.replace(/^@/, "")}`}>{c.tg}</ExternalLink>
-                                    </div>
-                                  ) : null}
-                                  <ReputationLine
-                                    rep={reputations[applicant.toLowerCase()]}
-                                    pointsLabel={t("labels.points")}
-                                    completedLabel={t("labels.completedCount")}
-                                    strikesLabel={t("labels.strikes")}
-                                    blacklistedLabel={t("status.blacklisted")}
-                                  />
-                                </div>
-                              );
-                            })}
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : null}
-
-                    {bounty.status === 0 && !isPoster ? (
-                      myApplied[bounty.id] ? (
-                        <TxButton
-                          className="mt-2 w-full"
-                          idleLabel={t("actions.withdraw")}
-                          state={activeId === bounty.id ? txState : "idle"}
-                          onClick={() => void runWrite("withdrawApplication", [BigInt(bounty.id)], bounty.id, t("messages.withdrawSuccess"))}
-                          disabled={!canWrite || busy}
-                        />
-                      ) : hasSelectLeadTime ? (
-                        <TxButton
-                          className="mt-2 w-full"
-                          idleLabel={t("actions.apply")}
-                          state={activeId === bounty.id ? txState : "idle"}
-                          onClick={() => {
-                            if (!myHasContact) {
-                              setError(t("errors.contactRequired"));
-                              return;
-                            }
-                            void runWrite("applyToBounty", [BigInt(bounty.id)], bounty.id, t("messages.applySuccess"));
-                          }}
-                          disabled={!canWrite || busy}
-                        />
-                      ) : !deadlinePassed ? (
-                        <p className="mt-2 text-xs text-white/45">{t("states.tooCloseToApply")}</p>
-                      ) : null
-                    ) : null}
-
-                    {bounty.status === 1 && isBuilder ? (
-                      <div className="mt-2 space-y-2">
-                        {deadlinePassed ? (
-                          <p className="text-xs text-white/45">{t("states.submitDeadlinePassed")}</p>
-                        ) : proofDraftId === bounty.id ? (
-                          <div className="space-y-2">
-                            <Input value={proofDraft} placeholder={t("placeholders.proofLink")} onChange={(event) => setProofDraft(event.target.value)} />
-                            <TxButton
-                              className="w-full"
-                              idleLabel={t("actions.submitProof")}
-                              state={activeId === bounty.id ? txState : "idle"}
-                              onClick={() => void confirmProof(bounty.id)}
-                              disabled={!canWrite || busy}
-                            />
-                          </div>
-                        ) : (
-                          <Button className="w-full" size="sm" variant="outline" onClick={() => setProofDraftId(bounty.id)} disabled={!canWrite}>
-                            {t("actions.submitProof")}
-                          </Button>
+                    const mine = wallet.address?.toLowerCase();
+                    const isPoster = mine && bounty.poster.toLowerCase() === mine;
+                    const isBuilder = mine && bounty.builder.toLowerCase() === mine;
+                    const busy = activeId === bounty.id && txState !== "idle" && txState !== "failed";
+                    const applicantList = applicants[bounty.id] ?? [];
+                    const isExpanded = expandedBountyId === bounty.id;
+                    const nowUnix = nowSec;
+                    const claimableAtUnix = bounty.submittedAt + REVIEW_TIMEOUT_SECONDS;
+                    const canClaimAbandoned = nowUnix >= claimableAtUnix;
+                    const hasSelectLeadTime = bounty.deadline - nowUnix >= MIN_SELECT_LEAD_TIME_SECONDS;
+                    const deadlinePassed = nowUnix >= bounty.deadline;
+                    const needsAction =
+                      (bounty.status === 2 && Boolean(isPoster)) ||
+                      (bounty.status === 1 && Boolean(isBuilder) && !deadlinePassed) ||
+                      (bounty.status === 2 && Boolean(isBuilder) && canClaimAbandoned);
+                    const history = posterHistory[bounty.poster.toLowerCase()];
+                    const reports = posterReports[bounty.poster.toLowerCase()] ?? 0n;
+                    return (
+                      <article
+                        key={bounty.id}
+                        className={cx(
+                          "rounded-[16px] border bg-gradient-to-b from-[#0D1011] to-[#070808] transition-colors duration-200",
+                          isExpanded
+                            ? "border-[#D0FF00]/40 shadow-[0_24px_60px_-36px_rgba(208,255,0,0.55)]"
+                            : needsAction
+                              ? "border-[#FFD166]/40 hover:border-[#FFD166]/65"
+                              : "border-white/10 hover:border-white/25",
                         )}
-                        <Button
-                          className="w-full"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void runWrite("releaseBounty", [BigInt(bounty.id)], bounty.id, t("messages.releaseSuccess"))}
-                          disabled={!canWrite || busy || !hasSelectLeadTime}
+                      >
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          onClick={() => setExpandedBountyId(isExpanded ? null : bounty.id)}
+                          className="block w-full rounded-[16px] p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D0FF00]/45"
                         >
-                          {t("actions.release")}
-                        </Button>
-                        {!hasSelectLeadTime && !deadlinePassed ? <p className="text-xs text-white/45">{t("states.tooCloseToRelease")}</p> : null}
-                      </div>
-                    ) : null}
+                          <BountyFace
+                            t={t}
+                            id={bounty.id}
+                            category={bounty.category}
+                            status={bounty.status}
+                            title={bounty.title}
+                            reward={bounty.rewardLabel}
+                            deadline={bounty.deadline}
+                            live={bounty.status === 0 || bounty.status === 1 || bounty.status === 2}
+                            expanded={isExpanded}
+                          >
+                            {/* Always rendered, with a fixed minimum height, so collapsed cards in a row line up whether or not they carry a role chip. */}
+                            <span className="flex min-h-[22px] flex-wrap gap-1.5">
+                                {needsAction ? (
+                                  <Chip Icon={AlertTriangle} tone="amber">
+                                    {t("role.actionNeeded")}
+                                  </Chip>
+                                ) : null}
+                                {isPoster ? (
+                                  <Chip Icon={Megaphone} tone="lime">
+                                    {t("role.poster")}
+                                  </Chip>
+                                ) : null}
+                                {isBuilder ? (
+                                  <Chip Icon={Hammer} tone="cyan">
+                                    {t("role.builder")}
+                                  </Chip>
+                                ) : null}
+                                {bounty.status === 0 && !isPoster && myApplied[bounty.id] ? <Chip Icon={Send}>{t("role.applied")}</Chip> : null}
+                            </span>
+                          </BountyFace>
+                        </button>
+                        {!isExpanded ? null : (
+                          <div className="space-y-3 border-t border-white/10 px-4 pb-4 pt-3">
+                            <LinkOrText value={bounty.briefLink} label={t("labels.brief")} locale={locale} />
+                            <PartyBlock label={t("labels.poster")} address={bounty.poster}>
+                              {(history && history !== "unavailable") || reports > 0n ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {history && history !== "unavailable" ? (
+                                    <>
+                                      <Chip Icon={CheckCircle2} tone="lime">
+                                        {t("labels.approved")} {history.approved}
+                                      </Chip>
+                                      <Chip Icon={RotateCcw} tone={history.rejected > 0 ? "amber" : "default"}>
+                                        {t("labels.rejected")} {history.rejected}
+                                      </Chip>
+                                    </>
+                                  ) : null}
+                                  {reports > 0n ? (
+                                    <Chip Icon={AlertTriangle} tone="red">
+                                      {t("labels.nonPaymentReports")} {reports.toString()}
+                                    </Chip>
+                                  ) : null}
+                                </div>
+                              ) : null}
+                              {history === "unavailable" ? <p className="text-xs text-white/45">{t("states.posterHistoryUnavailable")}</p> : null}
+                              <ContactPills
+                                contact={contacts[bounty.poster.toLowerCase()]}
+                                xLabel={t("labels.x")}
+                                tgLabel={t("labels.telegram")}
+                                note={t("safety.contactNote")}
+                                locale={locale}
+                              />
+                            </PartyBlock>
+                            {bounty.builder !== ZERO_ADDRESS ? (
+                              <PartyBlock label={t("labels.builder")} address={bounty.builder}>
+                                <ReputationChips rep={reputations[bounty.builder.toLowerCase()]} t={t} />
+                                <ContactPills
+                                  contact={contacts[bounty.builder.toLowerCase()]}
+                                  xLabel={t("labels.x")}
+                                  tgLabel={t("labels.telegram")}
+                                  note={t("safety.contactNote")}
+                                  locale={locale}
+                                />
+                              </PartyBlock>
+                            ) : null}
+                            {bounty.status >= 2 ? <LinkOrText value={bounty.proofLink} label={t("labels.proof")} locale={locale} /> : null}
 
-                    {bounty.status === 2 && isPoster ? (
-                      <div className="mt-2 space-y-2">
-                        <p className="text-xs text-white/45">
-                          {canClaimAbandoned ? (
-                            t("states.reviewWindowClosed")
-                          ) : (
-                            <>
-                              {t("states.posterReviewDue")} <Countdown targetTimeMs={claimableAtUnix * 1000} fallback="" />
-                            </>
-                          )}
-                        </p>
-                        <div className={canClaimAbandoned ? "" : "grid grid-cols-2 gap-2"}>
-                          <TxButton
-                            idleLabel={t("actions.approve")}
-                            state={activeId === bounty.id ? txState : "idle"}
-                            onClick={() => void runWrite("approveBounty", [BigInt(bounty.id)], bounty.id, t("messages.approveSuccess"))}
-                            disabled={!canWrite || busy}
-                          />
-                          {!canClaimAbandoned ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => setRejectConfirmId(bounty.id)}
-                              disabled={!canWrite || busy}
-                            >
-                              {t("actions.reject")}
-                            </Button>
-                          ) : null}
-                        </div>
-                        {rejectConfirmId === bounty.id ? (
-                          <div className="space-y-2 rounded-[10px] border border-white/10 bg-black/30 p-2">
-                            <p className="text-xs text-white/55">{t("confirm.reject")}</p>
-                            <div className="grid grid-cols-2 gap-2">
-                              <Button size="sm" variant="outline" onClick={() => setRejectConfirmId(null)} disabled={busy}>
-                                {t("actions.cancel")}
-                              </Button>
+                            {(bounty.status === 0 || bounty.status === 1) && deadlinePassed ? (
                               <TxButton
-                                idleLabel={t("actions.confirmReject")}
+                                className="w-full"
+                                idleLabel={t("actions.markExpired")}
                                 state={activeId === bounty.id ? txState : "idle"}
-                                onClick={() => {
-                                  const msg = deadlinePassed
-                                    ? t("messages.rejectSuccessExpired")
-                                    : hasSelectLeadTime
-                                      ? t("messages.rejectSuccessReopened")
-                                      : t("messages.rejectSuccessReopenedLate");
-                                  setRejectConfirmId(null);
-                                  void runWrite("rejectProof", [BigInt(bounty.id)], bounty.id, msg);
-                                }}
+                                onClick={() => void runWrite("markExpired", [BigInt(bounty.id)], bounty.id, t("messages.markExpiredSuccess"))}
                                 disabled={!canWrite || busy}
                               />
-                            </div>
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : bounty.status === 2 && isBuilder ? (
-                      canClaimAbandoned ? (
-                        <TxButton
-                          className="mt-2 w-full"
-                          idleLabel={t("actions.claimAbandoned")}
-                          state={activeId === bounty.id ? txState : "idle"}
-                          onClick={() => void runWrite("claimAbandonedSubmission", [BigInt(bounty.id)], bounty.id, t("messages.claimAbandonedSuccess"))}
-                          disabled={!canWrite || busy}
-                        />
-                      ) : (
-                        <p className="mt-2 text-xs text-white/45">
-                          {t("states.reviewWindowOpen")} <Countdown targetTimeMs={claimableAtUnix * 1000} fallback="" />
-                        </p>
-                      )
-                    ) : null}
+                            ) : null}
+                            {bounty.status === 1 && deadlinePassed ? <Hint Icon={AlertTriangle}>{t("states.markExpiredStrikes")}</Hint> : null}
 
-                    {bounty.status === 3 && isBuilder ? (
-                      bounty.nonPaymentReported ? (
-                        <div className="mt-2 text-xs text-white/45">{t("states.alreadyReported")}</div>
-                      ) : (
-                        <Button
-                          className="mt-2 w-full"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void runWrite("reportNonPayment", [BigInt(bounty.id)], bounty.id, t("messages.reportSuccess"))}
-                          disabled={!canWrite || busy}
-                        >
-                          {t("actions.report")}
-                        </Button>
-                      )
-                    ) : null}
-                    </div>
-                    )}
-                  </div>
-                );
-              })}
-                  </div>
-                  {bountyLimit < bountyTotal ? (
-                    <Button className="w-full" size="sm" variant="outline" onClick={() => setBountyLimit((limit) => limit + PAGE_SIZE)}>
-                      {t("actions.loadMore")}
-                    </Button>
-                  ) : null}
-                </>
-              ) : (
-                <>
-                  <div className="flex flex-wrap gap-1.5">
-                    <Button size="sm" variant={!openForWorkOnly ? "default" : "outline"} onClick={() => setOpenForWorkOnly(false)}>
-                      {t("categories.all")}
-                    </Button>
-                    <Button size="sm" variant={openForWorkOnly ? "default" : "outline"} onClick={() => setOpenForWorkOnly(true)}>
-                      {t("labels.openForWork")}
-                    </Button>
-                  </div>
-                  <p className="flex items-start gap-1.5 text-xs leading-5 text-white/50">
-                    <Trophy className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D0FF00]/70" aria-hidden="true" />
-                    <span>{t("states.pointsUnverified")}</span>
-                  </p>
-                  {buildersLoading ? <Alert>{t("states.loading")}</Alert> : null}
-                  {(() => {
-                    const visible = builders.filter((addr) => {
-                      const key = addr.toLowerCase();
-                      if (reputations[key]?.blacklisted) return false;
-                      if (openForWorkOnly && !builderProfiles[key]?.available) return false;
-                      return true;
-                    });
-                    if (!buildersLoading && visible.length === 0)
-                      return (
-                        <div className="flex flex-col items-center gap-2 rounded-[12px] border border-dashed border-white/15 bg-black/20 px-4 py-8 text-center">
-                          <Users className="h-6 w-6 text-white/30" aria-hidden="true" />
-                          <p className="text-sm text-white/60">{t("states.noBuilders")}</p>
-                        </div>
-                      );
-                    return (
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                      {visible.map((addr) => {
-                      const key = addr.toLowerCase();
-                      const prof = builderProfiles[key];
-                      const isExpanded = expandedBuilderKey === key;
-                      return (
-                        <div
-                          key={addr}
-                          className={cx(
-                            "group self-start rounded-[14px] border bg-gradient-to-b from-[#0E1011] to-black p-3 transition-colors duration-200 hover:border-[#D0FF00]/45",
-                            isExpanded ? "border-[#D0FF00]/45" : "border-white/10",
-                          )}
-                        >
-                          <div className="cursor-pointer" onClick={() => setExpandedBuilderKey(isExpanded ? null : key)}>
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <AddressLink address={addr} explorerBaseUrl={context.explorerBaseUrl} />
-                              {prof?.available ? <StatusBadge tone="success">{t("labels.openForWork")}</StatusBadge> : null}
-                            </div>
-                            <ReputationLine
-                              rep={reputations[key]}
-                              pointsLabel={t("labels.points")}
-                              completedLabel={t("labels.completedCount")}
-                              strikesLabel={t("labels.strikes")}
-                              blacklistedLabel={t("status.blacklisted")}
-                            />
+                            {bounty.status === 0 && isPoster ? (
+                              <div className="space-y-2">
+                                <div className="grid grid-cols-2 gap-2">
+                                  <Button size="sm" variant="outline" onClick={() => void toggleApplicants(bounty.id)}>
+                                    <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                                    {t("actions.viewApplicants")}
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => void runWrite("cancelBounty", [BigInt(bounty.id)], bounty.id, t("messages.cancelSuccess"))}
+                                    disabled={!canWrite || busy}
+                                  >
+                                    {t("actions.cancel")}
+                                  </Button>
+                                </div>
+                                {!hasSelectLeadTime && !deadlinePassed ? <Hint Icon={Clock}>{t("states.tooCloseToSelect")}</Hint> : null}
+                                {applicantsOpenId === bounty.id ? (
+                                  <div className="space-y-2 rounded-[12px] border border-white/10 bg-black/40 p-2.5">
+                                    {applicantsLoading ? (
+                                      <p className="flex items-center gap-2 text-xs text-white/55">
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                                        {t("states.loading")}
+                                      </p>
+                                    ) : null}
+                                    {!applicantsLoading && applicantList.length === 0 ? (
+                                      <p className="py-2 text-center text-xs text-white/45">{t("states.noApplicants")}</p>
+                                    ) : null}
+                                    {applicantList.length > 0 ? <ContactNote text={t("safety.applicantNote")} /> : null}
+                                    {applicantList.map((applicant) => (
+                                      <div key={applicant} className="space-y-2 rounded-[10px] border border-white/[0.07] bg-white/[0.02] p-2.5">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                          <span className="flex min-w-0 items-center gap-2">
+                                            <Avatar address={applicant} className="h-6 w-6" />
+                                            <span className="truncate font-mono text-xs text-white/80" title={applicant}>
+                                              {shortAddr(applicant)}
+                                            </span>
+                                          </span>
+                                          <div className="flex gap-1.5">
+                                            <Button size="sm" variant="outline" onClick={() => void removeApplicant(bounty.id, applicant)} disabled={!canWrite || busy}>
+                                              {t("actions.removeApplicant")}
+                                            </Button>
+                                            <Button size="sm" onClick={() => void selectApplicant(bounty.id, applicant)} disabled={!canWrite || busy || !hasSelectLeadTime}>
+                                              {t("actions.select")}
+                                            </Button>
+                                          </div>
+                                        </div>
+                                        <ReputationChips rep={reputations[applicant.toLowerCase()]} t={t} />
+                                        <ContactPills contact={contacts[applicant.toLowerCase()]} xLabel={t("labels.x")} tgLabel={t("labels.telegram")} locale={locale} />
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : null}
+                              </div>
+                            ) : null}
+
+                            {bounty.status === 0 && !isPoster ? (
+                              myApplied[bounty.id] ? (
+                                <TxButton
+                                  className="w-full"
+                                  variant="outline"
+                                  idleLabel={t("actions.withdraw")}
+                                  state={activeId === bounty.id ? txState : "idle"}
+                                  onClick={() => void runWrite("withdrawApplication", [BigInt(bounty.id)], bounty.id, t("messages.withdrawSuccess"))}
+                                  disabled={!canWrite || busy}
+                                />
+                              ) : hasSelectLeadTime ? (
+                                <TxButton
+                                  className="w-full"
+                                  idleLabel={t("actions.apply")}
+                                  state={activeId === bounty.id ? txState : "idle"}
+                                  onClick={() => {
+                                    if (!myHasContact) {
+                                      setError(t("errors.contactRequired"));
+                                      return;
+                                    }
+                                    void runWrite("applyToBounty", [BigInt(bounty.id)], bounty.id, t("messages.applySuccess"));
+                                  }}
+                                  disabled={!canWrite || busy}
+                                />
+                              ) : !deadlinePassed ? (
+                                <Hint Icon={Clock}>{t("states.tooCloseToApply")}</Hint>
+                              ) : null
+                            ) : null}
+
+                            {bounty.status === 1 && isBuilder ? (
+                              <div className="space-y-2">
+                                {deadlinePassed ? (
+                                  <Hint Icon={Clock}>{t("states.submitDeadlinePassed")}</Hint>
+                                ) : proofDraftId === bounty.id ? (
+                                  <div className="space-y-2">
+                                    <Input value={proofDraft} placeholder={t("placeholders.proofLink")} onChange={(event) => setProofDraft(event.target.value)} />
+                                    <TxButton
+                                      className="w-full"
+                                      idleLabel={t("actions.submitProof")}
+                                      state={activeId === bounty.id ? txState : "idle"}
+                                      onClick={() => void confirmProof(bounty.id)}
+                                      disabled={!canWrite || busy}
+                                    />
+                                  </div>
+                                ) : (
+                                  <Button className="w-full" size="sm" onClick={() => setProofDraftId(bounty.id)} disabled={!canWrite}>
+                                    <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                    {t("actions.submitProof")}
+                                  </Button>
+                                )}
+                                <Button
+                                  className="w-full"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => void runWrite("releaseBounty", [BigInt(bounty.id)], bounty.id, t("messages.releaseSuccess"))}
+                                  disabled={!canWrite || busy || !hasSelectLeadTime}
+                                >
+                                  {t("actions.release")}
+                                </Button>
+                                {!hasSelectLeadTime && !deadlinePassed ? <Hint Icon={Clock}>{t("states.tooCloseToRelease")}</Hint> : null}
+                              </div>
+                            ) : null}
+
+                            {bounty.status === 2 && isPoster ? (
+                              <div className="space-y-2">
+                                <Hint Icon={Clock} tone="amber">
+                                  {canClaimAbandoned ? (
+                                    t("states.reviewWindowClosed")
+                                  ) : (
+                                    <>
+                                      {t("states.posterReviewDue")} <Countdown targetTimeMs={claimableAtUnix * 1000} fallback="" />
+                                    </>
+                                  )}
+                                </Hint>
+                                <div className={canClaimAbandoned ? "" : "grid grid-cols-2 gap-2"}>
+                                  <TxButton
+                                    className={canClaimAbandoned ? "w-full" : undefined}
+                                    idleLabel={t("actions.approve")}
+                                    state={activeId === bounty.id ? txState : "idle"}
+                                    onClick={() => void runWrite("approveBounty", [BigInt(bounty.id)], bounty.id, t("messages.approveSuccess"))}
+                                    disabled={!canWrite || busy}
+                                  />
+                                  {!canClaimAbandoned ? (
+                                    <Button size="default" variant="outline" onClick={() => setRejectConfirmId(bounty.id)} disabled={!canWrite || busy}>
+                                      {t("actions.reject")}
+                                    </Button>
+                                  ) : null}
+                                </div>
+                                {rejectConfirmId === bounty.id ? (
+                                  <div className="space-y-2 rounded-[12px] border border-[#FF8A91]/30 bg-[#1D0709]/60 p-3">
+                                    <p className="text-xs leading-5 text-white/70">{t("confirm.reject")}</p>
+                                    <div className="grid grid-cols-2 gap-2">
+                                      <Button size="sm" variant="outline" onClick={() => setRejectConfirmId(null)} disabled={busy}>
+                                        {t("actions.cancel")}
+                                      </Button>
+                                      <TxButton
+                                        size="sm"
+                                        variant="destructive"
+                                        idleLabel={t("actions.confirmReject")}
+                                        state={activeId === bounty.id ? txState : "idle"}
+                                        onClick={() => {
+                                          const msg = deadlinePassed
+                                            ? t("messages.rejectSuccessExpired")
+                                            : hasSelectLeadTime
+                                              ? t("messages.rejectSuccessReopened")
+                                              : t("messages.rejectSuccessReopenedLate");
+                                          setRejectConfirmId(null);
+                                          void runWrite("rejectProof", [BigInt(bounty.id)], bounty.id, msg);
+                                        }}
+                                        disabled={!canWrite || busy}
+                                      />
+                                    </div>
+                                  </div>
+                                ) : null}
+                              </div>
+                            ) : bounty.status === 2 && isBuilder ? (
+                              canClaimAbandoned ? (
+                                <TxButton
+                                  className="w-full"
+                                  idleLabel={t("actions.claimAbandoned")}
+                                  state={activeId === bounty.id ? txState : "idle"}
+                                  onClick={() => void runWrite("claimAbandonedSubmission", [BigInt(bounty.id)], bounty.id, t("messages.claimAbandonedSuccess"))}
+                                  disabled={!canWrite || busy}
+                                />
+                              ) : (
+                                <Hint Icon={Clock}>
+                                  {t("states.reviewWindowOpen")} <Countdown targetTimeMs={claimableAtUnix * 1000} fallback="" />
+                                </Hint>
+                              )
+                            ) : null}
+
+                            {bounty.status === 3 && isBuilder ? (
+                              bounty.nonPaymentReported ? (
+                                <Hint Icon={CheckCircle2}>{t("states.alreadyReported")}</Hint>
+                              ) : (
+                                <Button
+                                  className="w-full"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => void runWrite("reportNonPayment", [BigInt(bounty.id)], bounty.id, t("messages.reportSuccess"))}
+                                  disabled={!canWrite || busy}
+                                >
+                                  {t("actions.report")}
+                                </Button>
+                              )
+                            ) : null}
                           </div>
-                          {!isExpanded ? null : (
-                          <div className="mt-2 space-y-2 border-t border-white/10 pt-2">
-                          {prof?.rate ? <DataRow label={t("labels.rate")} value={prof.rate} /> : null}
-                          {prof?.skills ? <DataRow label={t("labels.skills")} value={prof.skills} /> : null}
-                          <ContactLinks contact={contacts[key]} xLabel={t("labels.x")} tgLabel={t("labels.telegram")} note={t("safety.contactNote")} />
-                          {prof?.github ? (
-                            <DataRow label={t("labels.github")} value={<ExternalLink url={`https://github.com/${prof.github.replace(/^@/, "")}`}>{prof.github}</ExternalLink>} />
-                          ) : null}
-                          <LinkOrText value={prof?.portfolio ?? ""} label={t("labels.portfolio")} />
-                          </div>
-                          )}
-                        </div>
-                      );
-                      })}
-                      </div>
+                        )}
+                      </article>
                     );
-                  })()}
-                  {builderLimit < builderTotal ? (
-                    <Button className="w-full" size="sm" variant="outline" onClick={() => setBuilderLimit((limit) => limit + PAGE_SIZE)}>
-                      {t("actions.loadMore")}
-                    </Button>
-                  ) : null}
-                </>
-              )}
-            </div>
-          ) : null}
+                  })}
+                </div>
+                {bountyLimit < bountyTotal ? (
+                  <Button className="w-full" size="sm" variant="outline" onClick={() => setBountyLimit((limit) => limit + PAGE_SIZE)}>
+                    {t("actions.loadMore")}
+                  </Button>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <Hint Icon={Trophy}>{t("states.pointsUnverified")}</Hint>
+                {buildersLoading && builders.length === 0 ? <SkeletonCards label={t("states.loading")} /> : null}
+                {(() => {
+                  const visible = builders.filter((addr) => {
+                    const key = addr.toLowerCase();
+                    if (reputations[key]?.blacklisted) return false;
+                    if (openForWorkOnly && !builderProfiles[key]?.available) return false;
+                    return true;
+                  });
+                  if (!buildersLoading && !loadError && visible.length === 0) return <EmptyState Icon={Users} text={t("states.noBuilders")} />;
+                  return (
+                    <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                      {visible.map((addr) => {
+                        const key = addr.toLowerCase();
+                        const prof = builderProfiles[key];
+                        const isExpanded = expandedBuilderKey === key;
+                        const skills = (prof?.skills ?? "")
+                          .split(",")
+                          .map((skill) => skill.trim())
+                          .filter(Boolean)
+                          .slice(0, 6);
+                        return (
+                          <article
+                            key={addr}
+                            className={cx(
+                              "rounded-[16px] border bg-gradient-to-b from-[#0D1011] to-[#070808] transition-colors duration-200",
+                              isExpanded ? "border-[#D0FF00]/40 shadow-[0_24px_60px_-36px_rgba(208,255,0,0.55)]" : "border-white/10 hover:border-white/25",
+                            )}
+                          >
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
+                              onClick={() => setExpandedBuilderKey(isExpanded ? null : key)}
+                              className="block w-full space-y-3 rounded-[16px] p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D0FF00]/45"
+                            >
+                              <span className="flex items-start gap-3">
+                                <Avatar address={addr} className="h-10 w-10" />
+                                <span className="block min-w-0 flex-1">
+                                  <span className="flex items-center justify-between gap-2">
+                                    <span className="truncate font-mono text-sm font-semibold text-white" title={addr}>
+                                      {shortAddr(addr)}
+                                    </span>
+                                    {prof?.available ? (
+                                      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#D0FF00]/40 bg-[#D0FF00]/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#D0FF00]">
+                                        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#D0FF00]" />
+                                        {t("labels.openForWork")}
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                  {prof?.rate ? (
+                                    <span className="mt-0.5 flex min-w-0 items-center gap-1 text-sm font-semibold text-[#D0FF00]">
+                                      <Coins className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                      <span className="truncate">{prof.rate}</span>
+                                    </span>
+                                  ) : null}
+                                </span>
+                                <ChevronDown
+                                  className={cx("mt-1 h-4 w-4 shrink-0 transition-transform duration-200", isExpanded ? "rotate-180 text-[#D0FF00]" : "text-white/40")}
+                                  aria-hidden="true"
+                                />
+                              </span>
+                              {skills.length > 0 ? (
+                                <span className="flex flex-wrap gap-1.5">
+                                  {skills.map((skill) => (
+                                    <span key={skill} className="max-w-full truncate rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] font-medium text-white/75">
+                                      {skill}
+                                    </span>
+                                  ))}
+                                </span>
+                              ) : null}
+                              <ReputationChips rep={reputations[key]} t={t} />
+                            </button>
+                            {!isExpanded ? null : (
+                              <div className="space-y-3 border-t border-white/10 px-4 pb-4 pt-3">
+                                {prof?.skills ? (
+                                  <div className="space-y-1">
+                                    <div className={LABEL}>{t("labels.skills")}</div>
+                                    <p className="break-words text-sm text-white/80">{prof.skills}</p>
+                                  </div>
+                                ) : null}
+                                <ContactPills contact={contacts[key]} xLabel={t("labels.x")} tgLabel={t("labels.telegram")} note={t("safety.contactNote")} locale={locale} />
+                                {prof?.github ? (
+                                  <div className="space-y-1.5">
+                                    <div className={LABEL}>{t("labels.github")}</div>
+                                    <ExternalLink url={`https://github.com/${prof.github.replace(/^@/, "")}`} locale={locale} className={CONTACT_PILL}>
+                                      {prof.github}
+                                    </ExternalLink>
+                                  </div>
+                                ) : null}
+                                <LinkOrText value={prof?.portfolio ?? ""} label={t("labels.portfolio")} locale={locale} />
+                              </div>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+                {builderLimit < builderTotal ? (
+                  <Button className="w-full" size="sm" variant="outline" onClick={() => setBuilderLimit((limit) => limit + PAGE_SIZE)}>
+                    {t("actions.loadMore")}
+                  </Button>
+                ) : null}
+              </>
+            )}
+          </div>
+        ) : null}
 
-          {tab === "post" ? (
+        {tab === "post" ? (
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="space-y-4">
               <div className="space-y-1">
-                <h3 className="flex items-center gap-2 text-base font-semibold uppercase text-white">
+                <h3 className="flex items-center gap-2 text-base font-bold uppercase tracking-wide text-white sm:text-lg">
                   <SquarePen className="h-4 w-4 text-[#D0FF00]" aria-hidden="true" />
                   {t("post.title")}
                 </h3>
-                <p className="text-xs leading-5 text-white/55">{t("post.subtitle")}</p>
+                <p className="text-xs leading-5 text-white/55 sm:text-sm sm:leading-6">{t("post.subtitle")}</p>
               </div>
-              {wallet.isConnected && myHasContact === false ? (
-                <Alert tone="warning">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span>{t("errors.contactRequired")}</span>
-                    <Button size="sm" variant="outline" onClick={() => setTab("profile")}>
-                      {t("tabs.profile")}
-                    </Button>
+              {contactRequiredAlert}
+              <div className={cx("space-y-5 p-4 sm:p-5", PANEL)}>
+                <Field label={t("labels.title")}>
+                  <Input value={postTitle} placeholder={t("placeholders.title")} onChange={(event) => setPostTitle(event.target.value)} />
+                </Field>
+                <Field label={t("labels.briefLink")} hint={t("states.briefLinkCanChange")}>
+                  <Input value={postBrief} placeholder={t("placeholders.briefLink")} onChange={(event) => setPostBrief(event.target.value)} />
+                </Field>
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <Field label={t("labels.reward")} hint={t("states.rewardIsPromise")}>
+                    <Input value={postReward} placeholder={t("placeholders.reward")} onChange={(event) => setPostReward(event.target.value)} />
+                  </Field>
+                  <Field label={t("labels.deadline")}>
+                    <Input
+                      type="date"
+                      value={postDeadline}
+                      min={isoDate(nowSec + 3 * 86400)}
+                      max={isoDate(nowSec + 29 * 86400)}
+                      onChange={(event) => setPostDeadline(event.target.value)}
+                    />
+                  </Field>
+                </div>
+                <div className="space-y-1.5">
+                  <span className={FIELD_LABEL}>{t("labels.category")}</span>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {CATEGORIES.map((category) => {
+                      const CategoryIcon = CATEGORY_ICON[category];
+                      const on = postCategory === category;
+                      return (
+                        <button
+                          key={category}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => setPostCategory(category)}
+                          className={cx(
+                            "flex h-11 min-w-0 items-center justify-center gap-2 rounded-[10px] border px-2 text-xs font-semibold uppercase tracking-wide transition-colors",
+                            on ? "border-[#D0FF00] bg-[#D0FF00]/10 text-[#D0FF00]" : "border-white/10 bg-black/40 text-white/60 hover:border-white/25 hover:text-white",
+                          )}
+                        >
+                          <CategoryIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{t(CATEGORY_I18N_KEYS[category])}</span>
+                        </button>
+                      );
+                    })}
                   </div>
-                </Alert>
-              ) : null}
-              <div className="space-y-4 rounded-[12px] border border-white/10 bg-[#0B0D0E] p-3 sm:p-4">
-              <label className="block space-y-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.title")}</span>
-                <Input value={postTitle} placeholder={t("placeholders.title")} onChange={(event) => setPostTitle(event.target.value)} />
-              </label>
-              <label className="block space-y-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.briefLink")}</span>
-                <Input value={postBrief} placeholder={t("placeholders.briefLink")} onChange={(event) => setPostBrief(event.target.value)} />
-                <p className="text-xs leading-5 text-white/45">{t("states.briefLinkCanChange")}</p>
-              </label>
-              <label className="block space-y-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.reward")}</span>
-                <Input value={postReward} placeholder={t("placeholders.reward")} onChange={(event) => setPostReward(event.target.value)} />
-                <p className="text-xs leading-5 text-white/45">{t("states.rewardIsPromise")}</p>
-              </label>
-              <div className="space-y-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.category")}</span>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {CATEGORIES.map((category) => (
-                    <Button key={category} size="sm" variant={postCategory === category ? "default" : "outline"} onClick={() => setPostCategory(category)}>
-                      {t(CATEGORY_I18N_KEYS[category])}
-                    </Button>
-                  ))}
                 </div>
               </div>
-              <label className="block space-y-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.deadline")}</span>
-                <Input
-                  type="date"
-                  value={postDeadline}
-                  min={isoDate(nowSec + 3 * 86400)}
-                  max={isoDate(nowSec + 29 * 86400)}
-                  onChange={(event) => setPostDeadline(event.target.value)}
-                />
-              </label>
+            </div>
+            <aside className="space-y-3 lg:sticky lg:top-4 lg:self-start">
+              <div className={cx("flex items-center gap-1.5", LABEL)}>
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#D0FF00]" />
+                {t("post.preview")}
               </div>
-              <div className="flex items-start gap-2 rounded-[10px] border border-[#FFD166]/30 bg-[#1A1305]/60 p-3 text-xs leading-5 text-[#FFD166]/90">
+              <div className="rounded-[16px] border border-dashed border-[#D0FF00]/30 bg-gradient-to-b from-[#0D1011] to-[#070808] p-4">
+                <BountyFace
+                  t={t}
+                  category={postCategory}
+                  status={0}
+                  title={postTitle.trim()}
+                  titlePlaceholder={t("placeholders.title")}
+                  reward={postReward.trim() || "-"}
+                  deadline={previewDeadline}
+                  live
+                />
+              </div>
+              <div className="flex items-start gap-2 rounded-[12px] border border-[#FFD166]/25 bg-[#FFD166]/5 p-3 text-xs leading-5 text-[#FFD166]/90">
                 <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>{t("post.safety")}</span>
               </div>
@@ -1850,110 +2271,142 @@ export default function Component() {
                 onClick={() => void submitPost()}
                 disabled={!canWrite}
               />
-            </div>
-          ) : null}
+            </aside>
+          </div>
+        ) : null}
 
-          {tab === "profile" ? (
-            <div className="space-y-4">
-              {!wallet.isConnected ? (
-                <div className="flex flex-col items-center gap-3 rounded-[12px] border border-dashed border-white/15 bg-black/20 px-4 py-8 text-center">
-                  <UserRound className="h-6 w-6 text-white/30" aria-hidden="true" />
-                  <p className="text-sm text-white/60">{t("states.connectWallet")}</p>
+        {tab === "profile" ? (
+          <div className="space-y-4">
+            {!wallet.isConnected ? (
+              <EmptyState
+                Icon={UserRound}
+                text={t("states.connectWallet")}
+                action={
                   <Button size="sm" onClick={() => wallet.connect()}>
                     {t("actions.connect")}
                   </Button>
-                </div>
-              ) : (
-                <>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    <Metric label={t("labels.points")} value={String(profile?.points ?? 0n)} tone="primary" />
-                    <Metric label={t("labels.completedCount")} value={String(profile?.completed ?? 0n)} tone="success" />
-                    <Metric label={t("labels.strikes")} value={String(profile?.strikes ?? 0n)} tone={profile?.strikes ? "warning" : "default"} />
-                    <Metric label={t("labels.status")} value={profile?.blacklisted ? t("status.blacklisted") : t("status.ok")} tone={profile?.blacklisted ? "warning" : "success"} />
-                  </div>
-                  <p className="flex items-start gap-1.5 text-xs leading-5 text-white/50">
-                    <Trophy className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D0FF00]/70" aria-hidden="true" />
-                    <span>{t("states.pointsUnverified")}</span>
-                  </p>
-
-                  <div className="flex min-w-0 items-center gap-2 rounded-[10px] border border-white/10 bg-black/40 px-3 py-2">
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-white/60">{wallet.address}</span>
-                    <CopyButton value={wallet.address ?? ""} />
-                  </div>
-
-                  <div className="space-y-4 rounded-[12px] border border-white/10 bg-[#0B0D0E] p-3 sm:p-4">
-                  <SectionTitle Icon={Hammer}>{t("profile.workTitle")}</SectionTitle>
-                  <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[10px] border border-white/10 bg-black/40 px-3 py-2.5">
-                    <span className="text-sm font-semibold text-white/80">{t("labels.openForWork")}</span>
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 shrink-0 accent-[#D0FF00]"
-                      checked={profileAvailable}
-                      onChange={(event) => setProfileAvailable(event.target.checked)}
-                    />
-                  </label>
-                  <label className="block space-y-2">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.rate")}</span>
-                    <Input value={profileRate} placeholder={t("placeholders.rate")} onChange={(event) => setProfileRate(event.target.value)} />
-                  </label>
-                  <label className="block space-y-2">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.skills")}</span>
-                    <Input value={profileSkills} placeholder={t("placeholders.skills")} onChange={(event) => setProfileSkills(event.target.value)} />
-                  </label>
-                  </div>
-
-                  <div className="space-y-4 rounded-[12px] border border-[#FFD166]/30 bg-[#0B0D0E] p-3 sm:p-4">
-                  <SectionTitle Icon={ShieldAlert} tone="text-[#FFD166]">
-                    {t("profile.contactTitle")}
-                  </SectionTitle>
-                  <p className="text-xs leading-5 text-[#FFD166]/85">{t("profile.publicWarning")}</p>
-                  <p className="text-xs leading-5 text-white/45">{t("states.handlesUnverified")}</p>
-                  <label className="block space-y-2">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.x")}</span>
-                    <Input value={profileX} placeholder={t("placeholders.x")} onChange={(event) => setProfileX(event.target.value)} />
-                  </label>
-                  <label className="block space-y-2">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.telegram")}</span>
-                    <Input value={profileTg} placeholder={t("placeholders.telegram")} onChange={(event) => setProfileTg(event.target.value)} />
-                  </label>
-                  <label className="block space-y-2">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.github")}</span>
-                    <Input value={profileGithub} placeholder={t("placeholders.github")} onChange={(event) => setProfileGithub(event.target.value)} />
-                  </label>
-                  <label className="block space-y-2">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.portfolio")}</span>
-                    <Input value={profilePortfolio} placeholder={t("placeholders.portfolio")} onChange={(event) => setProfilePortfolio(event.target.value)} />
-                  </label>
-                  </div>
-                  <TxButton
-                    className="w-full"
-                    idleLabel={t("actions.save")}
-                    state={activeId === -2 ? txState : "idle"}
-                    onClick={() => void saveProfile()}
-                    disabled={!canWrite || profileLoadedFor !== (wallet.address?.toLowerCase() ?? null)}
+                }
+              />
+            ) : (
+              <>
+                <section className="relative overflow-hidden rounded-[20px] border border-white/10 bg-[#0A0C0D]">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-[radial-gradient(80%_120%_at_100%_0%,rgba(208,255,0,0.10),transparent_60%)]"
                   />
-                  {wallet.isConnected && profileLoadedFor !== (wallet.address?.toLowerCase() ?? null) ? (
-                    <Button className="w-full" size="sm" variant="outline" onClick={() => void loadProfile()}>
-                      {t("actions.retry")}
-                    </Button>
-                  ) : null}
-                </>
-              )}
-            </div>
-          ) : null}
+                  <div className="relative space-y-4 p-4 sm:p-5">
+                    <div className="flex items-center gap-3">
+                      <Avatar address={wallet.address ?? ZERO_ADDRESS} className="h-12 w-12" />
+                      <div className="min-w-0 flex-1">
+                        <div className={LABEL}>{t("tabs.profile")}</div>
+                        <div className="mt-1 flex min-w-0 items-center gap-1">
+                          <span className="min-w-0 truncate font-mono text-xs text-white sm:text-sm" title={wallet.address}>
+                            {wallet.address}
+                          </span>
+                          <CopyButton value={wallet.address ?? ""} className="shrink-0" />
+                        </div>
+                      </div>
+                      {profile ? (
+                        <Chip Icon={profile.blacklisted ? AlertTriangle : ShieldCheck} tone={profile.blacklisted ? "red" : "lime"}>
+                          {profile.blacklisted ? t("status.blacklisted") : t("status.ok")}
+                        </Chip>
+                      ) : null}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                      <StatTile Icon={Trophy} label={t("labels.points")} value={String(profile?.points ?? 0n)} tone="lime" />
+                      <StatTile Icon={CheckCircle2} label={t("labels.completedCount")} value={String(profile?.completed ?? 0n)} tone="cyan" />
+                      <StatTile Icon={AlertTriangle} label={t("labels.strikes")} value={String(profile?.strikes ?? 0n)} tone={profile?.strikes ? "amber" : "white"} />
+                    </div>
+                  </div>
+                </section>
+                <Hint Icon={Trophy}>{t("states.pointsUnverified")}</Hint>
 
-          {tab === "guide" ? <GuideView t={t} /> : null}
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <div className={cx("space-y-5 p-4 sm:p-5", PANEL)}>
+                    <SectionTitle Icon={Hammer}>{t("profile.workTitle")}</SectionTitle>
+                    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[12px] border border-white/10 bg-black/40 px-3 py-3">
+                      <span className="text-sm font-semibold text-white/85">{t("labels.openForWork")}</span>
+                      <span className="relative inline-flex h-6 w-11 shrink-0">
+                        <input
+                          type="checkbox"
+                          className="peer sr-only"
+                          checked={profileAvailable}
+                          onChange={(event) => setProfileAvailable(event.target.checked)}
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-0 rounded-full bg-white/15 transition-colors peer-checked:bg-[#D0FF00] peer-focus-visible:ring-2 peer-focus-visible:ring-[#D0FF00]/45"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-5 peer-checked:bg-black"
+                        />
+                      </span>
+                    </label>
+                    <Field label={t("labels.rate")}>
+                      <Input value={profileRate} placeholder={t("placeholders.rate")} onChange={(event) => setProfileRate(event.target.value)} />
+                    </Field>
+                    <Field label={t("labels.skills")}>
+                      <Input value={profileSkills} placeholder={t("placeholders.skills")} onChange={(event) => setProfileSkills(event.target.value)} />
+                    </Field>
+                  </div>
 
-          <div className="space-y-2 border-t border-white/10 pt-4">
-            <SectionTitle Icon={ShieldCheck}>{t("notices.title")}</SectionTitle>
-            <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
-              <Alert tone="info" className="text-xs leading-5">{t("notices.rules")}</Alert>
-              <Alert tone="info" className="text-xs leading-5">{t("notices.reviewTimeout")}</Alert>
-              <Alert tone="info" className="text-xs leading-5">{t("notices.moderation")}</Alert>
-            </div>
+                  <div className="space-y-5 rounded-[16px] border border-[#FFD166]/25 bg-[#0A0C0D] p-4 sm:p-5">
+                    <SectionTitle Icon={ShieldAlert} tone="text-[#FFD166]">
+                      {t("profile.contactTitle")}
+                    </SectionTitle>
+                    <div className="space-y-1.5">
+                      <p className="text-xs leading-5 text-[#FFD166]/85">{t("profile.publicWarning")}</p>
+                      <p className="text-xs leading-5 text-white/45">{t("states.handlesUnverified")}</p>
+                    </div>
+                    <div className="grid gap-5 sm:grid-cols-2">
+                      <Field label={t("labels.x")}>
+                        <Input value={profileX} placeholder={t("placeholders.x")} onChange={(event) => setProfileX(event.target.value)} />
+                      </Field>
+                      <Field label={t("labels.telegram")}>
+                        <Input value={profileTg} placeholder={t("placeholders.telegram")} onChange={(event) => setProfileTg(event.target.value)} />
+                      </Field>
+                      <Field label={t("labels.github")}>
+                        <Input value={profileGithub} placeholder={t("placeholders.github")} onChange={(event) => setProfileGithub(event.target.value)} />
+                      </Field>
+                      <Field label={t("labels.portfolio")}>
+                        <Input value={profilePortfolio} placeholder={t("placeholders.portfolio")} onChange={(event) => setProfilePortfolio(event.target.value)} />
+                      </Field>
+                    </div>
+                  </div>
+                </div>
+                <TxButton
+                  className="w-full"
+                  idleLabel={t("actions.save")}
+                  state={activeId === -2 ? txState : "idle"}
+                  onClick={() => void saveProfile()}
+                  disabled={!canWrite || profileLoadedFor !== (wallet.address?.toLowerCase() ?? null)}
+                />
+                {wallet.isConnected && profileLoadedFor !== (wallet.address?.toLowerCase() ?? null) ? (
+                  <Button className="w-full" size="sm" variant="outline" onClick={() => void loadProfile()}>
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t("actions.retry")}
+                  </Button>
+                ) : null}
+              </>
+            )}
           </div>
-        </CardContent>
-      </Card>
+        ) : null}
+
+        {tab === "guide" ? <GuideView t={t} /> : null}
+
+        <section className="space-y-3 rounded-[16px] border border-white/10 bg-white/[0.02] p-4">
+          <SectionTitle Icon={ShieldCheck}>{t("notices.title")}</SectionTitle>
+          <ul className="grid gap-3 lg:grid-cols-3">
+            {RULES.map((rule) => (
+              <li key={rule.key} className="flex items-start gap-2.5 text-xs leading-5 text-white/60">
+                <rule.Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white/40" aria-hidden="true" />
+                <span className="min-w-0">{t(rule.key)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
     </div>
   );
 }
