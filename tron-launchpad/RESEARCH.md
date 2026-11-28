@@ -119,6 +119,22 @@ Addresses (pulled from the sunpump.meme JS bundle, confirmed on Tronscan):
 | Referral ("RebateRelationship") | `TFqwpvHwonR3XMyCTcLUPK77f6giMQATgG` | `TFFwfXbpVpq5g9vdZH1cz85HTEZPMWa74g` |
 Backend API: `api.sunpump.meme/pump-api/` (+ websocket `pump-ws`), plus a separate comment API.
 
+Website flow [read from the sunpump.meme JS bundle, 2026-11-28]:
+- **Create token** (3 steps):
+  1. Upload the logo to their backend (`file/upload`) → get a `logoFileKey`.
+  2. Build the transaction `createAndInitPurchase(name, symbol)`, `callValue` = 20 TRX mint fee + optional initial buy,
+     `feeLimit` = 1,000 TRX. **Only name and symbol go on-chain.**
+  3. POST `saveToken` with description, website, telegram, twitter, logoFileKey, **reCAPTCHA token** and the tx hash
+     **before broadcasting**. If the backend save fails, the launch is aborted. Then broadcast.
+  → All metadata (image, socials, description) lives **off-chain on their backend**.
+- **Buy:** `purchaseToken(token, minOut)`, paid in TRX (`callValue`). **Sell:** one-time unlimited `approve` to the launchpad,
+  then `saleToken(token, amount, minOut)`. After graduation, the same page trades through the SunSwap V2 router (approve router).
+- Slippage default **2%** (presets 2/10/20%). Quick-buy presets 100/500/1,000/5,000 TRX; sell presets 25/50/75%.
+- Wallets in the bundle: TronLink, WalletConnect, Ledger, OKX, Bitget, TokenPocket, Binance Wallet, Backpack, MetaMask, imToken.
+- Backend features (`api.sunpump.meme/pump-api/`): search, ranking, **King of the Hill**, favorites, holders, trade
+  history, websocket live feed, comments (separate API), report token, **referral invite codes + rewards paid**,
+  campaigns/banners, home stats, **AI token launch** (`ai/tokenLaunch`), "sunAgent" red packets.
+
 Architecture [chain]:
 - **One contract holds every token's curve** (`virtualPools(token)`); there is no contract per token. This
   single address is the honeypot, and it can be paused (`pausePad`) and upgraded (`_setPendingImplementation`).
