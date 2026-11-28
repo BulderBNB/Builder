@@ -14,7 +14,13 @@ world's USDT, right as Tron makes tokenized stocks its headline narrative.
 
 Positioning: *"Pairing is pricing, not ownership."* (borrowed framing from TEBFun ToS)
 
+> **Separate project, not $BUILDER.** It lives in this repo only temporarily, until it gets its own repo.
+
 ## Decisions log
+- 2026-11-28: On-chain check: **SunPump already pays 99% of users' energy**, so "gasless" is table stakes,
+  not an edge. A USDT-priced curve costs about 2× the energy of a TRX one (the USDT contract is at the 3.4× dynamic
+  energy penalty). The edge must come from: USDT pricing, an automatic and permissionless graduation, a
+  per-token (or isolated) design, a better UI and data, and a pair-anything framework ready for xStocks.
 - 2026-11-28: **No Telegram bot.** Website only; users connect their own wallet (TronLink etc.).
 - 2026-11-28: No company at launch (TEBFun model). StonkFun is the counter-example: it has an entity, arbitration, and blocks US/CA/UK.
 - 2026-11-28: **On-chain check: xStocks on Tron have no float (1–3 holders, 0 transfers each).** v1 cannot rely on

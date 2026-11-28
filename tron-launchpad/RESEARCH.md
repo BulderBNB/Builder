@@ -83,12 +83,41 @@
   anyone can create a launchpad, plus **custom quote tokens**. [3rd: RootData]
 - Note: this repo already has `flap-app/` and `builder-finder/flap-app-source`. We have worked with Flap before.
 
-### SunPump (Tron): the only direct competitor
-- About 20 TRX to create; 1% curve fee; graduates at about 100k TRX (about $69k) → **SunSwap V2**; about
-  3k TRX migration fee; LP burned. [3rd, docs.sun.io unreachable until now]
-- **TRX-only.** Revenue fell from $5.3M (Q3 2024) to about $33K (Q2 2026). [3rd]
-- Contract source is **not** in github.com/sun-protocol (only SunSwap v1.5/v2/v3/v4, routers, SDKs).
-- **To do:** find its contract addresses on chain and read its curve and fee settings.
+### SunPump (Tron): the only direct competitor. **Read directly from chain, 2026-11-28**
+Addresses (pulled from the sunpump.meme JS bundle, confirmed on Tronscan):
+| Role | Mainnet | Nile testnet |
+|---|---|---|
+| LaunchPad (proxy, "LaunchPadProxy") | `TTfvyrAz86hbZk5iDpKD78pqLGgi8C7AAw` (impl `TKYQmYdssV2UVjr7UmNNt4jti1mmm7ZWnX`) | `TLtTyEwqacNKc5CHLunKvxmqLB336R4Lrm` |
+| pumpPoly | `TNDrrbN3BSuQSygY1bQJBAGy9H36cW388K` | `TJ2cMsRDeboVQnnngaJQJ3iKTS9xDzyGXv` |
+| Multicall | `TBoFgjwfvu5SvT3KMCQYXHQ97bnHAjrDq3` | `TPX1jdAu3qdGCZCWX1m75RtB2wgtKotuDC` |
+| SunSwap V2 Factory | `TKWJdrQkqHisa1X8HUdHEfREvTzw4pMAaY` ("SunswapV2Factory", 2021) | `THomLGMLhAjMecQf9FQjbZ8a1RtwsZLrGE` |
+| SunSwap V2 Router | `TNJVzGqKBWkJxJB5XYSqGAwUTV15U24pPq` ("UniswapV2Router02", redeployed Jan 2026) | `TEBh68n7RP5Vx9dYvebqAdhdp3geCzvXuT` |
+| Referral ("RebateRelationship") | `TFqwpvHwonR3XMyCTcLUPK77f6giMQATgG` | `TFFwfXbpVpq5g9vdZH1cz85HTEZPMWa74g` |
+Backend API: `api.sunpump.meme/pump-api/` (+ websocket `pump-ws`), plus a separate comment API.
+
+Architecture [chain]:
+- **One contract holds every token's curve** (`virtualPools(token)`); there is no contract per token. This
+  single address is the honeypot, and it can be paused (`pausePad`) and upgraded (`_setPendingImplementation`).
+- **Graduation is permissioned:** `launchToDEX(token)` is called by a `launcher` role. It is not automatic in the
+  user's transaction. Events `LaunchPending` → `TokenLaunched`.
+- The owner can change fees at any time (`setPurchaseFee`, `setSaleFee`, `setMintFee`, `setMinTxFee`).
+- **Quote is TRX only** (`purchaseToken(address,uint256)` payable; there is no quote-token parameter anywhere).
+- Has a referral/rebate contract.
+
+Live parameters [chain, raw values]:
+- `TOKEN_SUPPLY` 1,000,000,000 (18 decimals); `TOTAL_SALE` 800M sold on the curve; `LAUNCH_THRESHOLD` 200M (kept for the LP).
+- `VIRTUAL_TRX_RESERVE_AMOUNT` 35,000 TRX; `VIRTUAL_TOKEN_RESERVE_AMOUNT` 70M tokens; `LAUNCH_TRX_RESERVE` 138,000 TRX.
+- `purchaseFee` = `saleFee` = 100 (**1%**, assuming a denominator of 10,000); `minTxFee` 0.01 TRX; `mintFee` **20 TRX**
+  (cost to create a token); `LAUNCH_FEE` **3,000 TRX** (graduation fee).
+- `maxPurachaseAmount` 0 (**no buy cap**); not paused; `tokenCount` **105,629** tokens created all-time.
+- **Energy subsidy is already on:** `consume_user_resource_percent = 1`, `origin_energy_limit = 10M`, so **SunPump pays
+  99% of users' energy**. The same goes for the SunSwap V2 router (1%). → **"Gasless trading" is NOT a
+  differentiator against SunPump.** (Correction to the earlier plan.)
+
+Activity [chain, TronGrid events]:
+- The last 200 `TokenCreate` events span **about 31 days**, so **about 6–7 new tokens per day**.
+- The last 200 buys span about 26h and the last 200 sells about 26h, so **about 185 buys and 180 sells per day**. Effectively dead.
+- Contract source is **not** in github.com/sun-protocol, but Tronscan shows the proxy as verified (status 2).
 
 ---
 
@@ -104,6 +133,32 @@
 | Ugly but usable frontend | Fine. Website + wallet connect only (no Telegram, per decision). | OK |
 
 ---
+
+## 2b. Tron fee facts [chain, `wallet/getchainparameters` + `getcontractinfo`, 2026-11-28]
+
+- **Energy price: 100 sun** (0.0001 TRX) per energy unit. Cut from 210 by Proposal #104, Aug 2025.
+- Free bandwidth: **600 per account per day**. Max `fee_limit`: 15,000 TRX.
+- **Dynamic energy is ON:** threshold 5B, **max factor 3.4×**. Busy contracts pay up to 4.4× base energy.
+  - **USDT is at the max factor (34000).** A USDT `transfer` costs **64,285 energy** (49,635 of that is the penalty),
+    about **6.4 TRX** at 100 sun.
+  - SunPump launchpad and SunSwap router currently have factor 0.
+- TVM supports the Shanghai and Cancun upgrades (allowTvmShangHai = allowTvmCancun = 1).
+- **What this means for a USDT-priced curve:** every buy or sell moves USDT, about 64k energy, on top of our own
+  contract logic. A **USDT trade costs roughly 2× the energy of a TRX trade.** Whoever pays the energy (us or the
+  user), a USDT trade costs about 6–10 TRX. With a 1% fee, a USDT trade has to be roughly **600–1,000 TRX or larger**
+  for the fee to cover its energy if we pay for it. Options: stake TRX for energy (cost becomes the opportunity cost
+  of the staked TRX), rent energy, a minimum trade size, or let users pay. **Must model this before promising a "gasless USDT" experience.**
+
+## 2c. Tron wallets for the website
+- `@tronweb3/tronwallet-adapters` + `@tronweb3/tronwallet-adapter-react-hooks` / `-react-ui`. Adapters exist
+  for TronLink, WalletConnect, TokenPocket, Bitget, OKX, Ledger, imToken (Trust, Bybit, Fox reported; verify).
+  [docs: developers.tron.network/docs/tronwallet-adapter]
+- SunPump's own bundle also includes Backpack, Binance Wallet and MetaMask links (MetaMask presumably through a Tron snap or for BTTC; verify).
+
+## 2d. Front-running on Tron
+- No independent data found. Justin Sun claims Tron has "no MEV mechanism" and blocks about 98% of front-running
+  bots (an interested party). SRs don't sell priority. **Measure it ourselves:** scan SunSwap V2 pairs for
+  buy-victim-sell patterns in the same block.
 
 ## 3. Tron technical checklist (each item to confirm on the Nile testnet)
 
