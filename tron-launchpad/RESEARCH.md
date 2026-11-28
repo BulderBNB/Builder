@@ -65,6 +65,31 @@ into **our own AMM**. Graduation becomes atomic and permissionless (unlike SunPu
 aggregators won't route through our pools at first, so volume after graduation depends on our site, bots, and
 DexScreener/GeckoTerminal adding our DEX. Option: graduate to SunSwap at first and add our own AMM later.
 
+### SunSwap (Tron's main DEX, where SunPump tokens graduate) [chain + official READMEs, 2026-11-28]
+
+| Version | Key contracts (mainnet) | Fees | Who pays energy |
+|---|---|---|---|
+| **V2** (Uniswap V2 fork) | Factory `TKWJdrQkqHisa1X8HUdHEfREvTzw4pMAaY` (**5,428 pairs**), Router `TNJVzGqKBWkJxJB5XYSqGAwUTV15U24pPq`, WTRX `TNUC9Qb1rRpS5CbWLmNMxXBjyFoydXjWFR` | **0.30%** per swap (measured via `getAmountOut`). `feeTo` **is set** (`4195ea…`), so the Uniswap protocol fee is on: **1/6 of 0.30% = 0.05% to SUN.io**, 0.25% to LPs | Router 1% user / **99% Sun** |
+| **V3** (Uniswap V3 fork) | Factory `TThJt8zaJzJMhCEScH7zWKnp5buVZqys9x`, SwapRouter `TQAvWQpT9H916GckwWDJNhYZvQMkuRL7PN`, PositionManager `TLSWrv7eC1AZCXkRjpqMZUmvgd99cj7pPF`, Quoter `TLhZ48yfHygMLM2uZr87zJJusHjGen97gh` | Tiers **0.01% / 0.05% / 0.30% / 1%** (read on-chain) | **User pays 100%** |
+| **V4** (Uniswap V4 fork, Mar 2026, hooks) | PoolManager `TVjuTE3V5bMVdpfNhid8kD2v35T2k1u1Br`, protocolFeeController `TEays9UfJn2EqKjkN7hWUWewBGpGxTzWEv` | Per pool / hooks | **User pays 100%** |
+Nile testnet: V3 factory `TUTGcsGDRScK1gsDPMELV2QZxeESWb1Gac`, NPM `TPQzqHbCzQfoVdAV6bLwGDos8Lk2UjXz2R`; V4 PoolManager `TVivLPeq7FMmTG8Z7HaiBgHTsMwCEcipKT`.
+- V3: about $90M TVL, about $1.87B in 30-day volume (DefiLlama, Nov 20 2026). [3rd]
+- **SUN buyback & burn:** funded by SunSwap V2 protocol fees + **100% of SunPump income** (since Sep 2024) + SunX
+  (since Jan 2026). 52nd round (Jul–Oct 2026) burned 7.23M SUN; 685.8M burned all-time. [3rd]
+- Sun only subsidizes energy on the **V2 router**. On V3 and V4, users pay their own energy.
+
+**SunPump graduation rate [chain, `TokenLaunched` events]:** the last 20 graduations happened 34, 64, 69, 73, 75, 89 … 290 days ago.
+→ **About 1 graduation every 2–4 weeks.** (`deadAddress()` exists in the contract; I didn't verify on-chain where the LP goes.)
+
+**What this means for our graduation design:**
+- If we graduate into a SunSwap V2 pool and burn the LP: **we earn 0 after graduation.** 0.25% stays in the pool forever and 0.05% goes to SUN.
+- **Better: graduate into a SunSwap V3 full-range position and lock the position NFT in our own locker contract.**
+  The liquidity can never be withdrawn (no rug), but the locker can call `collect()` to harvest swap fees forever
+  and split them creator/platform. This is the same idea as Raydium LaunchLab's "Fee Key NFT" and PumpSwap's
+  creator fee, and it works **without building our own DEX**. Use the 1% tier for memes. Downsides: V3 users pay their
+  own energy (no Sun subsidy), and routing/aggregator support for V3 pools needs checking.
+- Option 3 for later: our own AMM (PumpSwap-style), or a V4 hook pool with a custom fee split.
+
 ### Raydium LaunchLab (Solana): the shared engine behind TEBFun and StonkFun
 - Platforms register a **platform config**: they set their own fee in bps×100 (10000 = 1%), the creator
   fee, and which quote mints they allow. [docs]
