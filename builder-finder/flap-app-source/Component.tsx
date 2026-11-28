@@ -1,6 +1,32 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  Coins,
+  Database,
+  FileCheck2,
+  Hammer,
+  Handshake,
+  LayoutGrid,
+  Megaphone,
+  Pause,
+  Play,
+  RotateCcw,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  SquarePen,
+  Trophy,
+  UserCheck,
+  UserRound,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 import { handleTxError, useFlapSdk, ZERO_ADDRESS } from "@/src/sdk";
 import {
   AddressLink,
@@ -146,7 +172,7 @@ function ReputationLine({
 }) {
   if (!rep) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/56">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/55">
       <span>
         {pointsLabel} {rep.points.toString()}
       </span>
@@ -163,8 +189,19 @@ function ReputationLine({
   );
 }
 
-/** X/Telegram rows for a poster, builder, or applicant — omitted entirely for a field nobody set. */
-function ContactLinks({ contact, xLabel, tgLabel }: { contact?: { x: string; tg: string }; xLabel: string; tgLabel: string }) {
+/** X/Telegram rows for a poster, builder, or applicant — omitted entirely for a field nobody set.
+ *  Every handle is self-reported, so the rows always carry a short "verify first" note. */
+function ContactLinks({
+  contact,
+  xLabel,
+  tgLabel,
+  note,
+}: {
+  contact?: { x: string; tg: string };
+  xLabel: string;
+  tgLabel: string;
+  note?: string;
+}) {
   if (!contact || (!contact.x && !contact.tg)) return null;
   return (
     <>
@@ -174,7 +211,462 @@ function ContactLinks({ contact, xLabel, tgLabel }: { contact?: { x: string; tg:
       {contact.tg ? (
         <DataRow label={tgLabel} value={<ExternalLink url={`https://t.me/${contact.tg.replace(/^@/, "")}`}>{contact.tg}</ExternalLink>} />
       ) : null}
+      {note ? <ContactNote text={note} /> : null}
     </>
+  );
+}
+
+function ContactNote({ text }: { text: string }) {
+  return (
+    <p className="flex items-start gap-1.5 text-[11px] leading-4 text-[#FFD166]/85">
+      <ShieldAlert className="mt-px h-3 w-3 shrink-0" aria-hidden="true" />
+      <span>{text}</span>
+    </p>
+  );
+}
+
+function cx(...parts: Array<string | false | null | undefined>) {
+  return parts.filter(Boolean).join(" ");
+}
+
+type Translate = (key: string) => string;
+type Tab = "browse" | "post" | "profile" | "guide";
+type GuideRole = "poster" | "builder";
+
+const TABS: Array<{ id: Tab; key: string; Icon: LucideIcon }> = [
+  { id: "browse", key: "tabs.browse", Icon: LayoutGrid },
+  { id: "post", key: "tabs.post", Icon: SquarePen },
+  { id: "profile", key: "tabs.profile", Icon: UserRound },
+  { id: "guide", key: "tabs.guide", Icon: BookOpen },
+];
+
+/** The happy path, one node per guide step. The last node is drawn dashed/amber: it happens
+ *  off-platform and the contract has no part in it. */
+const FLOW_NODES: Array<{ key: string; Icon: LucideIcon; offChain?: boolean }> = [
+  { key: "guide.flow.post", Icon: SquarePen },
+  { key: "guide.flow.apply", Icon: Send },
+  { key: "guide.flow.select", Icon: UserCheck },
+  { key: "guide.flow.submit", Icon: FileCheck2 },
+  { key: "guide.flow.approve", Icon: Trophy },
+  { key: "guide.flow.settle", Icon: Handshake, offChain: true },
+];
+const GUIDE_STEP_COUNT = FLOW_NODES.length;
+const GUIDE_TICK_MS = 2400;
+
+const GUIDE_DETOURS: Array<{ key: string; Icon: LucideIcon; tone: string }> = [
+  { key: "guide.detour.reopen", Icon: RotateCcw, tone: "text-[#D0FF00]" },
+  { key: "guide.detour.expired", Icon: AlertTriangle, tone: "text-[#FF8A91]" },
+  { key: "guide.detour.timeout", Icon: Clock, tone: "text-[#2EDEDB]" },
+];
+
+const GUIDE_LIMITS: Array<{ label: string; value: string }> = [
+  { label: "guide.limits.deadline", value: "guide.limits.deadlineValue" },
+  { label: "guide.limits.select", value: "guide.limits.selectValue" },
+  { label: "guide.limits.review", value: "guide.limits.reviewValue" },
+  { label: "guide.limits.applicants", value: "guide.limits.applicantsValue" },
+  { label: "guide.limits.strikes", value: "guide.limits.strikesValue" },
+  { label: "guide.limits.points", value: "guide.limits.pointsValue" },
+];
+const SAFETY_CHECKS = [
+  "safety.check.1",
+  "safety.check.2",
+  "safety.check.3",
+  "safety.check.4",
+  "safety.check.5",
+  "safety.check.6",
+] as const;
+
+/** Step copy per role, index-aligned with FLOW_NODES. */
+const GUIDE_STEPS: Record<GuideRole, Array<{ title: string; body: string }>> = {
+  poster: [
+    { title: "guide.poster.s1.title", body: "guide.poster.s1.body" },
+    { title: "guide.poster.s2.title", body: "guide.poster.s2.body" },
+    { title: "guide.poster.s3.title", body: "guide.poster.s3.body" },
+    { title: "guide.poster.s4.title", body: "guide.poster.s4.body" },
+    { title: "guide.poster.s5.title", body: "guide.poster.s5.body" },
+    { title: "guide.poster.s6.title", body: "guide.poster.s6.body" },
+  ],
+  builder: [
+    { title: "guide.builder.s1.title", body: "guide.builder.s1.body" },
+    { title: "guide.builder.s2.title", body: "guide.builder.s2.body" },
+    { title: "guide.builder.s3.title", body: "guide.builder.s3.body" },
+    { title: "guide.builder.s4.title", body: "guide.builder.s4.body" },
+    { title: "guide.builder.s5.title", body: "guide.builder.s5.body" },
+    { title: "guide.builder.s6.title", body: "guide.builder.s6.body" },
+  ],
+};
+
+function SectionTitle({ Icon, children, tone = "text-[#D0FF00]" }: { Icon: LucideIcon; children: string; tone?: string }) {
+  return (
+    <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-white/70">
+      <Icon className={cx("h-4 w-4 shrink-0", tone)} aria-hidden="true" />
+      <span className="min-w-0">{children}</span>
+    </h4>
+  );
+}
+
+/** Animated SVG workflow: a dim track runs between the first and last step badge; a lime
+ *  overlay grows to the active step, with dashes that flow forward on every tick. Badges are
+ *  buttons so a reader can jump to a step (which pauses autoplay). On narrow screens only the
+ *  active label is shown, under the rail, so six labels never collide. */
+function FlowRail({
+  t,
+  active,
+  tick,
+  playing,
+  onSelect,
+}: {
+  t: Translate;
+  active: number;
+  tick: number;
+  playing: boolean;
+  onSelect: (index: number) => void;
+}) {
+  const n = FLOW_NODES.length;
+  const progress = n > 1 ? active / (n - 1) : 0;
+  const inset = `${50 / n}%`;
+  const activeNode = FLOW_NODES[active];
+  return (
+    <div className="space-y-2">
+      <div className="relative">
+        <div aria-hidden="true" className="pointer-events-none absolute top-[17px] h-[3px] sm:top-[21px]" style={{ left: inset, right: inset }}>
+        <svg className="block h-full w-full" viewBox="0 0 100 3" preserveAspectRatio="none">
+          <line x1="0" y1="1.5" x2="100" y2="1.5" stroke="#3A3D42" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+          <g style={{ transform: `scaleX(${progress})`, transformOrigin: "0 0", transition: "transform 700ms ease-out" }}>
+            <line x1="0" y1="1.5" x2="100" y2="1.5" stroke="#D0FF00" strokeOpacity="0.35" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+            <line
+              x1="0"
+              y1="1.5"
+              x2="100"
+              y2="1.5"
+              stroke="#D0FF00"
+              strokeWidth="3"
+              strokeDasharray="2 1.2"
+              vectorEffect="non-scaling-stroke"
+              style={{ strokeDashoffset: -tick * 6.4, transition: playing ? `stroke-dashoffset ${GUIDE_TICK_MS}ms linear` : "none" }}
+            />
+          </g>
+        </svg>
+        </div>
+        <div className="relative grid grid-cols-6">
+          {FLOW_NODES.map((node, index) => {
+            const isActive = index === active;
+            const isDone = index < active;
+            const amber = node.offChain;
+            return (
+              <button
+                key={node.key}
+                type="button"
+                onClick={() => onSelect(index)}
+                className="flex min-w-0 flex-col items-center gap-1.5 text-center focus-visible:outline-none"
+              >
+                <span
+                  className={cx(
+                    "relative flex h-9 w-9 items-center justify-center rounded-full border-2 bg-black transition-colors duration-300 sm:h-11 sm:w-11",
+                    amber && "border-dashed",
+                    isActive
+                      ? amber
+                        ? "border-[#FFD166] bg-[#1A1305] text-[#FFD166] shadow-[0_0_22px_-4px_rgba(255,209,102,0.7)]"
+                        : "border-[#D0FF00] bg-[#101400] text-[#D0FF00] shadow-[0_0_22px_-4px_rgba(208,255,0,0.7)]"
+                      : isDone
+                        ? "border-[#D0FF00]/50 text-[#D0FF00]/80"
+                        : amber
+                          ? "border-[#FFD166]/45 text-[#FFD166]/60"
+                          : "border-[#3A3D42] text-white/45",
+                  )}
+                >
+                  {isActive && playing ? (
+                    <span
+                      aria-hidden="true"
+                      className={cx(
+                        "pointer-events-none absolute inset-0 animate-ping rounded-full border motion-reduce:animate-none",
+                        amber ? "border-[#FFD166]/60" : "border-[#D0FF00]/60",
+                      )}
+                    />
+                  ) : null}
+                  <node.Icon className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+                </span>
+                <span
+                  className={cx(
+                    "hidden break-words text-[11px] font-semibold uppercase leading-tight sm:block",
+                    isActive ? (amber ? "text-[#FFD166]" : "text-white") : "text-white/50",
+                  )}
+                >
+                  {t(node.key)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <p className={cx("text-center text-xs font-semibold uppercase sm:hidden", activeNode.offChain ? "text-[#FFD166]" : "text-[#D0FF00]")}>
+        {active + 1} / {n} · {t(activeNode.key)}
+      </p>
+    </div>
+  );
+}
+
+function TrustNode({ Icon, label, detail, primary }: { Icon: LucideIcon; label: string; detail?: string; primary?: boolean }) {
+  return (
+    <div
+      className={cx(
+        "relative z-10 flex h-full min-w-0 flex-col items-center justify-start gap-1.5 rounded-[10px] border px-1.5 py-2.5 text-center sm:p-3",
+        primary ? "border-[#D0FF00]/60 bg-[#101400]" : "border-[#3A3D42] bg-[#0B0D0E]",
+      )}
+    >
+      <span
+        className={cx(
+          "flex h-8 w-8 shrink-0 items-center justify-center rounded-full border",
+          primary ? "border-[#D0FF00]/60 text-[#D0FF00]" : "border-white/15 text-white/70",
+        )}
+      >
+        <Icon className="h-4 w-4" aria-hidden="true" />
+      </span>
+      <span className="break-words text-[11px] font-semibold uppercase leading-tight text-white sm:text-xs">{label}</span>
+      {detail ? <span className="break-words text-[10px] leading-4 text-white/55 sm:text-[11px]">{detail}</span> : null}
+    </div>
+  );
+}
+
+/** Animated SVG trust model. Three equal columns, so the node centres sit at exactly 1/6, 1/2
+ *  and 5/6 of the width and both SVGs can be anchored to them:
+ *  - solid lime line, poster to contract to builder: everything the chain records;
+ *  - dashed amber arc over the top, poster to builder: payment, chat and identity, which never
+ *    touch the contract. */
+function TrustDiagram({ t, tick, playing }: { t: Translate; tick: number; playing: boolean }) {
+  const flow = (step: number) => ({
+    strokeDashoffset: -tick * step,
+    transition: playing ? `stroke-dashoffset ${GUIDE_TICK_MS}ms linear` : "none",
+  });
+  return (
+    <div className="space-y-3">
+      <div className="relative pt-14 sm:pt-12">
+        <div aria-hidden="true" className="pointer-events-none absolute left-[16.667%] right-[16.667%] top-0 h-14 sm:h-12">
+        <svg className="block h-full w-full" viewBox="0 0 100 48" preserveAspectRatio="none">
+          <path
+            d="M0 48 C 0 6, 100 6, 100 48"
+            fill="none"
+            stroke="#FFD166"
+            strokeOpacity="0.9"
+            strokeWidth="1.5"
+            strokeDasharray="5 5"
+            vectorEffect="non-scaling-stroke"
+            style={flow(20)}
+          />
+        </svg>
+        </div>
+        <div className="absolute inset-x-0 top-0 flex justify-center px-6">
+          <span className="rounded-full border border-[#FFD166]/45 bg-[#1A1305] px-2.5 py-1 text-center text-[10px] font-semibold leading-tight text-[#FFD166] sm:text-[11px]">
+            {t("guide.trust.offchain")}
+          </span>
+        </div>
+        <div className="relative grid grid-cols-3">
+          <div aria-hidden="true" className="pointer-events-none absolute left-[16.667%] right-[16.667%] top-1/2 h-[3px] -translate-y-1/2">
+          <svg className="block h-full w-full" viewBox="0 0 100 3" preserveAspectRatio="none">
+            <line x1="0" y1="1.5" x2="100" y2="1.5" stroke="#D0FF00" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+            <line
+              x1="0"
+              y1="1.5"
+              x2="100"
+              y2="1.5"
+              stroke="#070808"
+              strokeWidth="2"
+              strokeDasharray="1 7"
+              vectorEffect="non-scaling-stroke"
+              style={flow(16)}
+            />
+          </svg>
+          </div>
+          <div className="px-1.5 sm:px-4">
+            <TrustNode Icon={Megaphone} label={t("guide.trust.poster")} />
+          </div>
+          <div className="px-1.5 sm:px-4">
+            <TrustNode Icon={Database} label={t("guide.trust.ledger")} detail={t("guide.trust.ledgerBody")} primary />
+          </div>
+          <div className="px-1.5 sm:px-4">
+            <TrustNode Icon={Hammer} label={t("guide.trust.builder")} />
+          </div>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-white/60">
+        <span className="flex items-center gap-1.5">
+          <svg aria-hidden="true" className="h-2 w-6" viewBox="0 0 24 4">
+            <line x1="0" y1="2" x2="24" y2="2" stroke="#D0FF00" strokeWidth="2" />
+          </svg>
+          {t("guide.trust.legendOn")}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <svg aria-hidden="true" className="h-2 w-6" viewBox="0 0 24 4">
+            <line x1="0" y1="2" x2="24" y2="2" stroke="#FFD166" strokeWidth="2" strokeDasharray="4 3" />
+          </svg>
+          {t("guide.trust.legendOff")}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** Safety block — shared by the Guide page. States plainly that the contract records points and
+ *  status only, and that every contact handle is self-reported. */
+function SafetyPanel({ t }: { t: Translate }) {
+  return (
+    <div className="space-y-3 rounded-[12px] border border-[#FFD166]/35 bg-gradient-to-b from-[#1A1305] to-black p-3 sm:p-4">
+      <SectionTitle Icon={ShieldAlert} tone="text-[#FFD166]">
+        {t("safety.title")}
+      </SectionTitle>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="rounded-[10px] border border-white/10 bg-black/40 p-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-white">
+            <Database className="h-4 w-4 shrink-0 text-[#D0FF00]" aria-hidden="true" />
+            <span className="min-w-0">{t("safety.onchain.title")}</span>
+          </div>
+          <p className="mt-1.5 text-xs leading-5 text-white/65">{t("safety.onchain.body")}</p>
+        </div>
+        <div className="rounded-[10px] border border-white/10 bg-black/40 p-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-white">
+            <UserRound className="h-4 w-4 shrink-0 text-[#FFD166]" aria-hidden="true" />
+            <span className="min-w-0">{t("safety.contact.title")}</span>
+          </div>
+          <p className="mt-1.5 text-xs leading-5 text-white/65">{t("safety.contact.body")}</p>
+        </div>
+      </div>
+      <div className="space-y-2">
+        <div className="text-xs font-semibold uppercase tracking-wide text-[#FFD166]">{t("safety.check.title")}</div>
+        <ul className="space-y-2">
+          {SAFETY_CHECKS.map((key) => (
+            <li key={key} className="flex items-start gap-2 text-xs leading-5 text-white/75">
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D0FF00]" aria-hidden="true" />
+              <span className="min-w-0">{t(key)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/** The Guide tab: role switch, animated workflow, step-by-step list, detours, trust model,
+ *  safety checklist and the contract's timers. Its own timer only runs while it's mounted. */
+function GuideView({ t }: { t: Translate }) {
+  const [role, setRole] = useState<GuideRole>("poster");
+  const [active, setActive] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    if (!playing) return;
+    const timer = setInterval(() => {
+      setTick((value) => value + 1);
+      setActive((value) => (value + 1) % GUIDE_STEP_COUNT);
+    }, GUIDE_TICK_MS);
+    return () => clearInterval(timer);
+  }, [playing]);
+
+  function pick(index: number) {
+    setPlaying(false);
+    setActive(index);
+  }
+
+  function switchRole(next: GuideRole) {
+    setRole(next);
+    setActive(0);
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="space-y-1">
+        <h3 className="text-base font-semibold uppercase text-white sm:text-lg">{t("guide.title")}</h3>
+        <p className="text-sm leading-6 text-white/60">{t("guide.subtitle")}</p>
+      </div>
+
+      <div className="space-y-4 rounded-[12px] border border-white/10 bg-[#0B0D0E] p-3 sm:p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="grid min-w-0 grid-cols-2 gap-1 rounded-[8px] border border-white/10 bg-black/50 p-1">
+            <Button size="sm" variant={role === "poster" ? "default" : "ghost"} onClick={() => switchRole("poster")}>
+              {t("guide.role.poster")}
+            </Button>
+            <Button size="sm" variant={role === "builder" ? "default" : "ghost"} onClick={() => switchRole("builder")}>
+              {t("guide.role.builder")}
+            </Button>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            className="shrink-0"
+            aria-label={playing ? t("actions.pause") : t("actions.play")}
+            onClick={() => setPlaying((value) => !value)}
+          >
+            {playing ? <Pause className="h-3.5 w-3.5" aria-hidden="true" /> : <Play className="h-3.5 w-3.5" aria-hidden="true" />}
+            <span className="hidden sm:inline">{playing ? t("actions.pause") : t("actions.play")}</span>
+          </Button>
+        </div>
+
+        <FlowRail t={t} active={active} tick={tick} playing={playing} onSelect={pick} />
+
+        <ol className="space-y-2">
+          {FLOW_NODES.map((node, index) => {
+            const isActive = index === active;
+            const step = GUIDE_STEPS[role][index];
+            return (
+              <li key={`${role}-${node.key}`}>
+                <button
+                  type="button"
+                  onClick={() => pick(index)}
+                  className={cx(
+                    "flex w-full items-start gap-3 rounded-[10px] border p-3 text-left transition-colors duration-300",
+                    isActive ? "border-[#D0FF00]/55 bg-[#101400]" : "border-white/10 bg-black/30 hover:border-white/20",
+                  )}
+                >
+                  <span
+                    className={cx(
+                      "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold",
+                      isActive ? "bg-[#D0FF00] text-black" : "border border-white/15 text-white/60",
+                    )}
+                  >
+                    {index + 1}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className={cx("block text-sm font-semibold", isActive ? "text-[#D0FF00]" : "text-white")}>{t(step.title)}</span>
+                    <span className="mt-1 block text-xs leading-5 text-white/65">{t(step.body)}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+
+      <div className="space-y-2">
+        <SectionTitle Icon={RotateCcw}>{t("guide.detours.title")}</SectionTitle>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {GUIDE_DETOURS.map((detour) => (
+            <div key={detour.key} className="flex items-start gap-2.5 rounded-[10px] border border-white/10 bg-black/30 p-3">
+              <detour.Icon className={cx("mt-0.5 h-4 w-4 shrink-0", detour.tone)} aria-hidden="true" />
+              <span className="min-w-0 text-xs leading-5 text-white/75">{t(detour.key)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-3 rounded-[12px] border border-white/10 bg-[#0B0D0E] p-3 sm:p-4">
+        <SectionTitle Icon={Database}>{t("guide.trust.title")}</SectionTitle>
+        <TrustDiagram t={t} tick={tick} playing={playing} />
+      </div>
+
+      <SafetyPanel t={t} />
+
+      <div className="space-y-2">
+        <SectionTitle Icon={Clock}>{t("guide.limits.title")}</SectionTitle>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {GUIDE_LIMITS.map((item) => (
+            <div key={item.label} className="flex min-w-0 flex-col justify-between gap-2 rounded-[8px] border border-[#303236] bg-[#0B0D0E] p-3">
+              <div className="break-words text-[11px] font-medium uppercase leading-4 text-[#84888C]">{t(item.label)}</div>
+              <div className="break-words text-base font-semibold leading-snug text-[#D0FF00]">{t(item.value)}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -183,7 +675,7 @@ export default function Component() {
   const { wallet, i18n, context } = sdk;
   const t = i18n.t;
 
-  const [tab, setTab] = useState<"browse" | "post" | "profile">("browse");
+  const [tab, setTab] = useState<Tab>("browse");
   const [browseView, setBrowseView] = useState<"bounties" | "builders">("bounties");
   const [bounties, setBounties] = useState<Bounty[]>([]);
   const [loading, setLoading] = useState(false);
@@ -743,17 +1235,26 @@ export default function Component() {
   }
 
   return (
-    <div className="min-h-screen w-full space-y-4 p-4 sm:p-6">
-      <Card>
-        <CardHeader>
+    <div className="min-h-screen w-full space-y-4 p-3 sm:p-6">
+      <Card className="overflow-hidden">
+        <CardHeader className="relative border-b border-white/10 bg-[radial-gradient(120%_140%_at_0%_0%,rgba(208,255,0,0.10),transparent_55%)]">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] border border-[#D0FF00]/50 bg-[#101400] text-[#D0FF00] shadow-[0_0_28px_-10px_rgba(208,255,0,0.9)]">
+                <Hammer className="h-5 w-5" aria-hidden="true" />
+              </span>
               <div className="min-w-0">
-                <CardTitle>{t("app.title")}</CardTitle>
-                <p className="mt-2 max-w-xl text-sm font-medium leading-6 text-white/60">{t("app.subtitle")}</p>
-                <ExternalLink url={OFFICIAL_X_URL} className="mt-1 inline-block text-xs text-white/42 underline">
-                  {t("actions.followX")}
-                </ExternalLink>
+                <CardTitle className="tracking-wide">{t("app.title")}</CardTitle>
+                <p className="mt-1.5 max-w-xl text-sm font-medium leading-6 text-white/60">{t("app.subtitle")}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D0FF00]/30 bg-[#101400]/70 px-2.5 py-1 text-[11px] font-semibold text-[#D0FF00]">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {t("hero.pointsOnly")}
+                  </span>
+                  <ExternalLink url={OFFICIAL_X_URL} className="text-xs text-white/45 underline">
+                    {t("actions.followX")}
+                  </ExternalLink>
+                </div>
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -763,30 +1264,45 @@ export default function Component() {
                 </StatusBadge>
               ) : (
                 <Button size="sm" onClick={() => wallet.connect()}>
-                  {t("states.connectWallet")}
+                  {t("actions.connect")}
                 </Button>
               )}
             </div>
           </div>
         </CardHeader>
 
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 pt-4 sm:pt-5">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-[10px] border border-[#FFD166]/35 bg-[#1A1305]/70 p-3">
+            <ShieldAlert className="h-4 w-4 shrink-0 self-start text-[#FFD166] sm:self-center" aria-hidden="true" />
+            <div className="min-w-0 flex-1 basis-[220px] text-xs leading-5 text-[#FFD166]">
+              <span className="font-semibold">{t("safety.strip.title")}</span> <span className="text-[#FFD166]/85">{t("safety.strip.body")}</span>
+            </div>
+            {tab !== "guide" ? (
+              <Button size="sm" variant="ghost" className="ml-auto shrink-0 text-[#FFD166] hover:text-[#FFD166]" onClick={() => setTab("guide")}>
+                {t("actions.readGuide")}
+              </Button>
+            ) : null}
+          </div>
+
           <div className="grid grid-cols-3 gap-2">
             <Metric label={t("stats.open")} value={String(openCount)} tone="primary" />
             <Metric label={t("stats.builders")} value={String(builderCount)} />
             <Metric label={t("stats.completed")} value={String(completedCount)} tone="success" />
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
-            <Button variant={tab === "browse" ? "default" : "outline"} size="sm" onClick={() => setTab("browse")}>
-              {t("tabs.browse")}
-            </Button>
-            <Button variant={tab === "post" ? "default" : "outline"} size="sm" onClick={() => setTab("post")}>
-              {t("tabs.post")}
-            </Button>
-            <Button variant={tab === "profile" ? "default" : "outline"} size="sm" onClick={() => setTab("profile")}>
-              {t("tabs.profile")}
-            </Button>
+          <div className="grid grid-cols-4 gap-1 rounded-[10px] border border-white/10 bg-black/50 p-1">
+            {TABS.map((item) => (
+              <Button
+                key={item.id}
+                variant={tab === item.id ? "default" : "ghost"}
+                size="sm"
+                className="min-w-0 px-1.5 sm:px-3"
+                onClick={() => setTab(item.id)}
+              >
+                <item.Icon className="hidden h-3.5 w-3.5 shrink-0 sm:block" aria-hidden="true" />
+                <span className="truncate">{t(item.key)}</span>
+              </Button>
+            ))}
           </div>
 
           {!IS_LIVE ? <Alert tone="warning">{t("states.notLiveYet")}</Alert> : null}
@@ -804,11 +1320,23 @@ export default function Component() {
 
           {tab === "browse" ? (
             <div className="space-y-2">
-              <div className="grid grid-cols-2 gap-2">
-                <Button variant={browseView === "bounties" ? "default" : "outline"} size="sm" onClick={() => setBrowseView("bounties")}>
+              <div className="grid grid-cols-2 gap-1 rounded-[10px] border border-white/10 bg-black/40 p-1">
+                <Button
+                  variant={browseView === "bounties" ? "secondary" : "ghost"}
+                  size="sm"
+                  className={browseView === "bounties" ? "text-[#D0FF00]" : "text-white/55"}
+                  onClick={() => setBrowseView("bounties")}
+                >
+                  <Coins className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   {t("labels.bounties")}
                 </Button>
-                <Button variant={browseView === "builders" ? "default" : "outline"} size="sm" onClick={() => setBrowseView("builders")}>
+                <Button
+                  variant={browseView === "builders" ? "secondary" : "ghost"}
+                  size="sm"
+                  className={browseView === "builders" ? "text-[#D0FF00]" : "text-white/55"}
+                  onClick={() => setBrowseView("builders")}
+                >
+                  <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   {t("tabs.builders")}
                 </Button>
               </div>
@@ -827,18 +1355,31 @@ export default function Component() {
                   ) : null}
                   <div className="flex flex-wrap gap-1.5">
                     {(["All", ...CATEGORIES] as const).map((cat) => (
-                      <Button
+                      <button
                         key={cat}
-                        size="sm"
-                        variant={categoryFilter === cat ? "default" : "outline"}
+                        type="button"
                         onClick={() => setCategoryFilter(cat)}
+                        className={cx(
+                          "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
+                          categoryFilter === cat
+                            ? "border-[#D0FF00] bg-[#D0FF00] text-black"
+                            : "border-white/15 bg-black/40 text-white/70 hover:border-[#D0FF00]/60 hover:text-[#D0FF00]",
+                        )}
                       >
                         {cat === "All" ? t("categories.all") : t(CATEGORY_I18N_KEYS[cat])}
-                      </Button>
+                      </button>
                     ))}
                   </div>
                   {loading ? <Alert>{t("states.loading")}</Alert> : null}
-                  {!loading && filteredBounties.length === 0 ? <Alert>{t("states.noBounties")}</Alert> : null}
+                  {!loading && filteredBounties.length === 0 ? (
+                    <div className="flex flex-col items-center gap-2 rounded-[12px] border border-dashed border-white/15 bg-black/20 px-4 py-8 text-center">
+                      <Coins className="h-6 w-6 text-white/30" aria-hidden="true" />
+                      <p className="text-sm text-white/60">{t("states.noBounties")}</p>
+                      <Button size="sm" variant="outline" onClick={() => setTab("post")}>
+                        {t("tabs.post")}
+                      </Button>
+                    </div>
+                  ) : null}
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {filteredBounties.map((bounty) => {
                 const mine = wallet.address?.toLowerCase();
@@ -853,29 +1394,50 @@ export default function Component() {
                 const hasSelectLeadTime = bounty.deadline - nowUnix >= MIN_SELECT_LEAD_TIME_SECONDS;
                 const deadlinePassed = nowUnix >= bounty.deadline;
                 return (
-                  <div key={bounty.id} className="rounded-[14px] border border-white/10 bg-black/25 p-3">
+                  <div
+                    key={bounty.id}
+                    className={cx(
+                      "group self-start rounded-[14px] border bg-gradient-to-b from-[#0E1011] to-black p-3 transition-colors duration-200 hover:border-[#D0FF00]/45",
+                      isExpanded ? "border-[#D0FF00]/45" : "border-white/10",
+                    )}
+                  >
                     <div className="cursor-pointer" onClick={() => setExpandedBountyId(isExpanded ? null : bounty.id)}>
-                      <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="truncate text-sm font-semibold text-white">{bounty.title}</div>
-                          <div className="mt-1 text-xs text-white/42">{t(CATEGORY_I18N_KEYS[bounty.category as (typeof CATEGORIES)[number]] ?? "categories.dev")}</div>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-semibold uppercase text-white/60">
+                              {t(CATEGORY_I18N_KEYS[bounty.category as (typeof CATEGORIES)[number]] ?? "categories.dev")}
+                            </span>
+                            <span className="text-[10px] font-semibold text-white/45">#{bounty.id}</span>
+                          </div>
                         </div>
                         <StatusBadge tone={STATUS_TONE[bounty.status]}>{t(STATUS_I18N_KEYS[bounty.status])}</StatusBadge>
                       </div>
-                      <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-white/56">
-                        <span className="truncate">{bounty.rewardLabel}</span>
-                        {bounty.status === 0 || bounty.status === 1 || bounty.status === 2 ? (
-                          <Countdown targetTimeMs={bounty.deadline * 1000} fallback={formatDeadline(bounty.deadline)} />
-                        ) : (
-                          <span>{formatDeadline(bounty.deadline)}</span>
-                        )}
+                      <div className="mt-3 flex items-center justify-between gap-2 rounded-[8px] border border-white/10 bg-black/40 px-2.5 py-2 text-xs">
+                        <span className="flex min-w-0 items-center gap-1.5 font-semibold text-[#D0FF00]">
+                          <Coins className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{bounty.rewardLabel}</span>
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1 text-white/55">
+                          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                          {bounty.status === 0 || bounty.status === 1 || bounty.status === 2 ? (
+                            <Countdown targetTimeMs={bounty.deadline * 1000} fallback={formatDeadline(bounty.deadline)} />
+                          ) : (
+                            <span>{formatDeadline(bounty.deadline)}</span>
+                          )}
+                          <ChevronDown
+                            className={cx("ml-0.5 h-3.5 w-3.5 text-white/45 transition-transform duration-200 group-hover:text-[#D0FF00]", isExpanded && "rotate-180")}
+                            aria-hidden="true"
+                          />
+                        </span>
                       </div>
                     </div>
                     {!isExpanded ? null : (
                     <div className="mt-2 space-y-2 border-t border-white/10 pt-2">
                     <LinkOrText value={bounty.briefLink} label={t("labels.brief")} />
                     <DataRow label={t("labels.poster")} value={<AddressLink address={bounty.poster} explorerBaseUrl={context.explorerBaseUrl} />} />
-                    <ContactLinks contact={contacts[bounty.poster.toLowerCase()]} xLabel={t("labels.x")} tgLabel={t("labels.telegram")} />
+                    <ContactLinks contact={contacts[bounty.poster.toLowerCase()]} xLabel={t("labels.x")} tgLabel={t("labels.telegram")} note={t("safety.contactNote")} />
                     {(posterReports[bounty.poster.toLowerCase()] ?? 0n) > 0n ? (
                       <DataRow
                         label={t("labels.nonPaymentReports")}
@@ -883,9 +1445,9 @@ export default function Component() {
                       />
                     ) : null}
                     {posterHistory[bounty.poster.toLowerCase()] === "unavailable" ? (
-                      <p className="text-xs text-white/42">{t("states.posterHistoryUnavailable")}</p>
+                      <p className="text-xs text-white/45">{t("states.posterHistoryUnavailable")}</p>
                     ) : posterHistory[bounty.poster.toLowerCase()] ? (
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/56">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/55">
                         <span>
                           {t("labels.approved")} {(posterHistory[bounty.poster.toLowerCase()] as { approved: number; rejected: number }).approved}
                         </span>
@@ -904,7 +1466,7 @@ export default function Component() {
                           strikesLabel={t("labels.strikes")}
                           blacklistedLabel={t("status.blacklisted")}
                         />
-                        <ContactLinks contact={contacts[bounty.builder.toLowerCase()]} xLabel={t("labels.x")} tgLabel={t("labels.telegram")} />
+                        <ContactLinks contact={contacts[bounty.builder.toLowerCase()]} xLabel={t("labels.x")} tgLabel={t("labels.telegram")} note={t("safety.contactNote")} />
                       </>
                     ) : null}
                     {bounty.status >= 2 ? <LinkOrText value={bounty.proofLink} label={t("labels.proof")} /> : null}
@@ -918,7 +1480,7 @@ export default function Component() {
                         disabled={!canWrite || busy}
                       />
                     ) : null}
-                    {bounty.status === 1 && deadlinePassed ? <p className="text-xs text-white/42">{t("states.markExpiredStrikes")}</p> : null}
+                    {bounty.status === 1 && deadlinePassed ? <p className="text-xs text-white/45">{t("states.markExpiredStrikes")}</p> : null}
 
                     {bounty.status === 0 && isPoster ? (
                       <div className="mt-2 space-y-2">
@@ -935,11 +1497,12 @@ export default function Component() {
                             {t("actions.cancel")}
                           </Button>
                         </div>
-                        {!hasSelectLeadTime && !deadlinePassed ? <p className="text-xs text-white/42">{t("states.tooCloseToSelect")}</p> : null}
+                        {!hasSelectLeadTime && !deadlinePassed ? <p className="text-xs text-white/45">{t("states.tooCloseToSelect")}</p> : null}
                         {applicantsOpenId === bounty.id ? (
                           <div className="space-y-1.5 rounded-[10px] border border-white/10 bg-black/30 p-2">
-                            {applicantsLoading ? <div className="text-xs text-white/56">{t("states.loading")}</div> : null}
-                            {!applicantsLoading && applicantList.length === 0 ? <div className="text-xs text-white/42">{t("states.noApplicants")}</div> : null}
+                            {applicantsLoading ? <div className="text-xs text-white/55">{t("states.loading")}</div> : null}
+                            {!applicantsLoading && applicantList.length === 0 ? <div className="text-xs text-white/45">{t("states.noApplicants")}</div> : null}
+                            {applicantList.length > 0 ? <ContactNote text={t("safety.applicantNote")} /> : null}
                             {applicantList.map((applicant) => {
                               const c = contacts[applicant.toLowerCase()];
                               return (
@@ -1004,14 +1567,14 @@ export default function Component() {
                           disabled={!canWrite || busy}
                         />
                       ) : !deadlinePassed ? (
-                        <p className="mt-2 text-xs text-white/42">{t("states.tooCloseToApply")}</p>
+                        <p className="mt-2 text-xs text-white/45">{t("states.tooCloseToApply")}</p>
                       ) : null
                     ) : null}
 
                     {bounty.status === 1 && isBuilder ? (
                       <div className="mt-2 space-y-2">
                         {deadlinePassed ? (
-                          <p className="text-xs text-white/42">{t("states.submitDeadlinePassed")}</p>
+                          <p className="text-xs text-white/45">{t("states.submitDeadlinePassed")}</p>
                         ) : proofDraftId === bounty.id ? (
                           <div className="space-y-2">
                             <Input value={proofDraft} placeholder={t("placeholders.proofLink")} onChange={(event) => setProofDraft(event.target.value)} />
@@ -1037,13 +1600,13 @@ export default function Component() {
                         >
                           {t("actions.release")}
                         </Button>
-                        {!hasSelectLeadTime && !deadlinePassed ? <p className="text-xs text-white/42">{t("states.tooCloseToRelease")}</p> : null}
+                        {!hasSelectLeadTime && !deadlinePassed ? <p className="text-xs text-white/45">{t("states.tooCloseToRelease")}</p> : null}
                       </div>
                     ) : null}
 
                     {bounty.status === 2 && isPoster ? (
                       <div className="mt-2 space-y-2">
-                        <p className="text-xs text-white/42">
+                        <p className="text-xs text-white/45">
                           {canClaimAbandoned ? (
                             t("states.reviewWindowClosed")
                           ) : (
@@ -1072,7 +1635,7 @@ export default function Component() {
                         </div>
                         {rejectConfirmId === bounty.id ? (
                           <div className="space-y-2 rounded-[10px] border border-white/10 bg-black/30 p-2">
-                            <p className="text-xs text-white/56">{t("confirm.reject")}</p>
+                            <p className="text-xs text-white/55">{t("confirm.reject")}</p>
                             <div className="grid grid-cols-2 gap-2">
                               <Button size="sm" variant="outline" onClick={() => setRejectConfirmId(null)} disabled={busy}>
                                 {t("actions.cancel")}
@@ -1105,7 +1668,7 @@ export default function Component() {
                           disabled={!canWrite || busy}
                         />
                       ) : (
-                        <p className="mt-2 text-xs text-white/42">
+                        <p className="mt-2 text-xs text-white/45">
                           {t("states.reviewWindowOpen")} <Countdown targetTimeMs={claimableAtUnix * 1000} fallback="" />
                         </p>
                       )
@@ -1113,7 +1676,7 @@ export default function Component() {
 
                     {bounty.status === 3 && isBuilder ? (
                       bounty.nonPaymentReported ? (
-                        <div className="mt-2 text-xs text-white/42">{t("states.alreadyReported")}</div>
+                        <div className="mt-2 text-xs text-white/45">{t("states.alreadyReported")}</div>
                       ) : (
                         <Button
                           className="mt-2 w-full"
@@ -1148,7 +1711,10 @@ export default function Component() {
                       {t("labels.openForWork")}
                     </Button>
                   </div>
-                  <p className="text-xs text-white/42">{t("states.pointsUnverified")}</p>
+                  <p className="flex items-start gap-1.5 text-xs leading-5 text-white/50">
+                    <Trophy className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D0FF00]/70" aria-hidden="true" />
+                    <span>{t("states.pointsUnverified")}</span>
+                  </p>
                   {buildersLoading ? <Alert>{t("states.loading")}</Alert> : null}
                   {(() => {
                     const visible = builders.filter((addr) => {
@@ -1157,7 +1723,13 @@ export default function Component() {
                       if (openForWorkOnly && !builderProfiles[key]?.available) return false;
                       return true;
                     });
-                    if (!buildersLoading && visible.length === 0) return <Alert>{t("states.noBuilders")}</Alert>;
+                    if (!buildersLoading && visible.length === 0)
+                      return (
+                        <div className="flex flex-col items-center gap-2 rounded-[12px] border border-dashed border-white/15 bg-black/20 px-4 py-8 text-center">
+                          <Users className="h-6 w-6 text-white/30" aria-hidden="true" />
+                          <p className="text-sm text-white/60">{t("states.noBuilders")}</p>
+                        </div>
+                      );
                     return (
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                       {visible.map((addr) => {
@@ -1165,7 +1737,13 @@ export default function Component() {
                       const prof = builderProfiles[key];
                       const isExpanded = expandedBuilderKey === key;
                       return (
-                        <div key={addr} className="rounded-[14px] border border-white/10 bg-black/25 p-3">
+                        <div
+                          key={addr}
+                          className={cx(
+                            "group self-start rounded-[14px] border bg-gradient-to-b from-[#0E1011] to-black p-3 transition-colors duration-200 hover:border-[#D0FF00]/45",
+                            isExpanded ? "border-[#D0FF00]/45" : "border-white/10",
+                          )}
+                        >
                           <div className="cursor-pointer" onClick={() => setExpandedBuilderKey(isExpanded ? null : key)}>
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <AddressLink address={addr} explorerBaseUrl={context.explorerBaseUrl} />
@@ -1183,7 +1761,7 @@ export default function Component() {
                           <div className="mt-2 space-y-2 border-t border-white/10 pt-2">
                           {prof?.rate ? <DataRow label={t("labels.rate")} value={prof.rate} /> : null}
                           {prof?.skills ? <DataRow label={t("labels.skills")} value={prof.skills} /> : null}
-                          <ContactLinks contact={contacts[key]} xLabel={t("labels.x")} tgLabel={t("labels.telegram")} />
+                          <ContactLinks contact={contacts[key]} xLabel={t("labels.x")} tgLabel={t("labels.telegram")} note={t("safety.contactNote")} />
                           {prof?.github ? (
                             <DataRow label={t("labels.github")} value={<ExternalLink url={`https://github.com/${prof.github.replace(/^@/, "")}`}>{prof.github}</ExternalLink>} />
                           ) : null}
@@ -1207,7 +1785,14 @@ export default function Component() {
           ) : null}
 
           {tab === "post" ? (
-            <div className="space-y-3">
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <h3 className="flex items-center gap-2 text-base font-semibold uppercase text-white">
+                  <SquarePen className="h-4 w-4 text-[#D0FF00]" aria-hidden="true" />
+                  {t("post.title")}
+                </h3>
+                <p className="text-xs leading-5 text-white/55">{t("post.subtitle")}</p>
+              </div>
               {wallet.isConnected && myHasContact === false ? (
                 <Alert tone="warning">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1218,23 +1803,24 @@ export default function Component() {
                   </div>
                 </Alert>
               ) : null}
+              <div className="space-y-4 rounded-[12px] border border-white/10 bg-[#0B0D0E] p-3 sm:p-4">
               <label className="block space-y-2">
-                <span className="text-sm text-white/56">{t("labels.title")}</span>
+                <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.title")}</span>
                 <Input value={postTitle} placeholder={t("placeholders.title")} onChange={(event) => setPostTitle(event.target.value)} />
               </label>
               <label className="block space-y-2">
-                <span className="text-sm text-white/56">{t("labels.briefLink")}</span>
+                <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.briefLink")}</span>
                 <Input value={postBrief} placeholder={t("placeholders.briefLink")} onChange={(event) => setPostBrief(event.target.value)} />
-                <p className="text-xs text-white/42">{t("states.briefLinkCanChange")}</p>
+                <p className="text-xs leading-5 text-white/45">{t("states.briefLinkCanChange")}</p>
               </label>
               <label className="block space-y-2">
-                <span className="text-sm text-white/56">{t("labels.reward")}</span>
+                <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.reward")}</span>
                 <Input value={postReward} placeholder={t("placeholders.reward")} onChange={(event) => setPostReward(event.target.value)} />
-                <p className="text-xs text-white/42">{t("states.rewardIsPromise")}</p>
+                <p className="text-xs leading-5 text-white/45">{t("states.rewardIsPromise")}</p>
               </label>
               <div className="space-y-2">
-                <span className="text-sm text-white/56">{t("labels.category")}</span>
-                <div className="grid grid-cols-4 gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.category")}</span>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {CATEGORIES.map((category) => (
                     <Button key={category} size="sm" variant={postCategory === category ? "default" : "outline"} onClick={() => setPostCategory(category)}>
                       {t(CATEGORY_I18N_KEYS[category])}
@@ -1243,7 +1829,7 @@ export default function Component() {
                 </div>
               </div>
               <label className="block space-y-2">
-                <span className="text-sm text-white/56">{t("labels.deadline")}</span>
+                <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.deadline")}</span>
                 <Input
                   type="date"
                   value={postDeadline}
@@ -1252,6 +1838,11 @@ export default function Component() {
                   onChange={(event) => setPostDeadline(event.target.value)}
                 />
               </label>
+              </div>
+              <div className="flex items-start gap-2 rounded-[10px] border border-[#FFD166]/30 bg-[#1A1305]/60 p-3 text-xs leading-5 text-[#FFD166]/90">
+                <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{t("post.safety")}</span>
+              </div>
               <TxButton
                 className="w-full"
                 idleLabel={t("actions.post")}
@@ -1263,9 +1854,15 @@ export default function Component() {
           ) : null}
 
           {tab === "profile" ? (
-            <div className="space-y-3">
+            <div className="space-y-4">
               {!wallet.isConnected ? (
-                <Alert>{t("states.connectWallet")}</Alert>
+                <div className="flex flex-col items-center gap-3 rounded-[12px] border border-dashed border-white/15 bg-black/20 px-4 py-8 text-center">
+                  <UserRound className="h-6 w-6 text-white/30" aria-hidden="true" />
+                  <p className="text-sm text-white/60">{t("states.connectWallet")}</p>
+                  <Button size="sm" onClick={() => wallet.connect()}>
+                    {t("actions.connect")}
+                  </Button>
+                </div>
               ) : (
                 <>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -1274,42 +1871,60 @@ export default function Component() {
                     <Metric label={t("labels.strikes")} value={String(profile?.strikes ?? 0n)} tone={profile?.strikes ? "warning" : "default"} />
                     <Metric label={t("labels.status")} value={profile?.blacklisted ? t("status.blacklisted") : t("status.ok")} tone={profile?.blacklisted ? "warning" : "success"} />
                   </div>
-                  <p className="text-xs text-white/42">{t("states.pointsUnverified")}</p>
+                  <p className="flex items-start gap-1.5 text-xs leading-5 text-white/50">
+                    <Trophy className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D0FF00]/70" aria-hidden="true" />
+                    <span>{t("states.pointsUnverified")}</span>
+                  </p>
 
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-sm text-white/56">{wallet.address}</span>
+                  <div className="flex min-w-0 items-center gap-2 rounded-[10px] border border-white/10 bg-black/40 px-3 py-2">
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-white/60">{wallet.address}</span>
                     <CopyButton value={wallet.address ?? ""} />
                   </div>
 
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={profileAvailable} onChange={(event) => setProfileAvailable(event.target.checked)} />
-                    <span className="text-sm text-white/56">{t("labels.openForWork")}</span>
+                  <div className="space-y-4 rounded-[12px] border border-white/10 bg-[#0B0D0E] p-3 sm:p-4">
+                  <SectionTitle Icon={Hammer}>{t("profile.workTitle")}</SectionTitle>
+                  <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[10px] border border-white/10 bg-black/40 px-3 py-2.5">
+                    <span className="text-sm font-semibold text-white/80">{t("labels.openForWork")}</span>
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 shrink-0 accent-[#D0FF00]"
+                      checked={profileAvailable}
+                      onChange={(event) => setProfileAvailable(event.target.checked)}
+                    />
                   </label>
                   <label className="block space-y-2">
-                    <span className="text-sm text-white/56">{t("labels.rate")}</span>
+                    <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.rate")}</span>
                     <Input value={profileRate} placeholder={t("placeholders.rate")} onChange={(event) => setProfileRate(event.target.value)} />
                   </label>
                   <label className="block space-y-2">
-                    <span className="text-sm text-white/56">{t("labels.skills")}</span>
+                    <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.skills")}</span>
                     <Input value={profileSkills} placeholder={t("placeholders.skills")} onChange={(event) => setProfileSkills(event.target.value)} />
                   </label>
-                  <p className="text-xs text-white/42">{t("states.handlesUnverified")}</p>
+                  </div>
+
+                  <div className="space-y-4 rounded-[12px] border border-[#FFD166]/30 bg-[#0B0D0E] p-3 sm:p-4">
+                  <SectionTitle Icon={ShieldAlert} tone="text-[#FFD166]">
+                    {t("profile.contactTitle")}
+                  </SectionTitle>
+                  <p className="text-xs leading-5 text-[#FFD166]/85">{t("profile.publicWarning")}</p>
+                  <p className="text-xs leading-5 text-white/45">{t("states.handlesUnverified")}</p>
                   <label className="block space-y-2">
-                    <span className="text-sm text-white/56">{t("labels.x")}</span>
+                    <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.x")}</span>
                     <Input value={profileX} placeholder={t("placeholders.x")} onChange={(event) => setProfileX(event.target.value)} />
                   </label>
                   <label className="block space-y-2">
-                    <span className="text-sm text-white/56">{t("labels.telegram")}</span>
+                    <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.telegram")}</span>
                     <Input value={profileTg} placeholder={t("placeholders.telegram")} onChange={(event) => setProfileTg(event.target.value)} />
                   </label>
                   <label className="block space-y-2">
-                    <span className="text-sm text-white/56">{t("labels.github")}</span>
+                    <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.github")}</span>
                     <Input value={profileGithub} placeholder={t("placeholders.github")} onChange={(event) => setProfileGithub(event.target.value)} />
                   </label>
                   <label className="block space-y-2">
-                    <span className="text-sm text-white/56">{t("labels.portfolio")}</span>
+                    <span className="text-xs font-semibold uppercase tracking-wide text-white/60">{t("labels.portfolio")}</span>
                     <Input value={profilePortfolio} placeholder={t("placeholders.portfolio")} onChange={(event) => setProfilePortfolio(event.target.value)} />
                   </label>
+                  </div>
                   <TxButton
                     className="w-full"
                     idleLabel={t("actions.save")}
@@ -1327,9 +1942,16 @@ export default function Component() {
             </div>
           ) : null}
 
-          <Alert tone="info">{t("notices.rules")}</Alert>
-          <Alert tone="info">{t("notices.reviewTimeout")}</Alert>
-          <Alert tone="info">{t("notices.moderation")}</Alert>
+          {tab === "guide" ? <GuideView t={t} /> : null}
+
+          <div className="space-y-2 border-t border-white/10 pt-4">
+            <SectionTitle Icon={ShieldCheck}>{t("notices.title")}</SectionTitle>
+            <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
+              <Alert tone="info" className="text-xs leading-5">{t("notices.rules")}</Alert>
+              <Alert tone="info" className="text-xs leading-5">{t("notices.reviewTimeout")}</Alert>
+              <Alert tone="info" className="text-xs leading-5">{t("notices.moderation")}</Alert>
+            </div>
+          </div>
         </CardContent>
       </Card>
     </div>
