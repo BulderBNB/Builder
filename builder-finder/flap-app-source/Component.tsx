@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import {
   AlertTriangle,
+  ArrowRight,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -34,7 +35,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { handleTxError, useFlapSdk, ZERO_ADDRESS } from "@/src/sdk";
-import { Alert, Button, CopyButton, Countdown, ExternalLink, Input, TxButton, type TxButtonState } from "@/src/ui";
+import { Alert, Button, CopyButton, Countdown, ExternalLink, Input, IpfsImage, TxButton, type TxButtonState } from "@/src/ui";
 import { BuilderBountiesAbi } from "./VaultABI";
 
 const CHAIN_ID = 56;
@@ -90,9 +91,9 @@ const STATUS_I18N_KEYS = ["status.open", "status.claimed", "status.submitted", "
 /** Index-aligned with Status: open = lime (available), claimed = cyan (in progress), submitted =
  *  amber (waiting on a review), approved = white with a check, expired = red, cancelled = grey. */
 const STATUS_STYLE: Array<{ pill: string; dot: string }> = [
-  { pill: "border-[#D0FF00]/40 bg-[#D0FF00]/10 text-[#D0FF00]", dot: "bg-[#D0FF00]" },
-  { pill: "border-[#2EDEDB]/40 bg-[#2EDEDB]/10 text-[#2EDEDB]", dot: "bg-[#2EDEDB]" },
-  { pill: "border-[#FFD166]/45 bg-[#FFD166]/10 text-[#FFD166]", dot: "bg-[#FFD166]" },
+  { pill: "border-[#FCD535]/40 bg-[#FCD535]/10 text-[#FCD535]", dot: "bg-[#FCD535]" },
+  { pill: "border-[#22D3EE]/40 bg-[#22D3EE]/10 text-[#22D3EE]", dot: "bg-[#22D3EE]" },
+  { pill: "border-[#FF9F43]/45 bg-[#FF9F43]/10 text-[#FF9F43]", dot: "bg-[#FF9F43]" },
   { pill: "border-white/25 bg-white/10 text-white", dot: "bg-white" },
   { pill: "border-[#FF8A91]/40 bg-[#FF8A91]/10 text-[#FF8A91]", dot: "bg-[#FF8A91]" },
   { pill: "border-white/15 bg-white/5 text-white/60", dot: "bg-white/60" },
@@ -114,11 +115,11 @@ const CATEGORY_ICON: Record<Category, LucideIcon> = {
 
 const LABEL = "text-[10px] font-semibold uppercase tracking-wider text-white/45";
 const FIELD_LABEL = "block text-[11px] font-semibold uppercase tracking-wider text-white/55";
-const PANEL = "rounded-[16px] border border-white/10 bg-[#0A0C0D]";
+const PANEL = "rounded-[16px] border border-white/10 bg-[#0E0B24]";
 const LINK_PILL =
-  "max-w-full rounded-full border border-[#D0FF00]/25 bg-[#D0FF00]/5 px-3 py-1.5 text-xs font-semibold hover:border-[#D0FF00]/55 hover:no-underline";
+  "max-w-full rounded-full border border-[#FCD535]/25 bg-[#FCD535]/5 px-3 py-1.5 text-xs font-semibold hover:border-[#FCD535]/55 hover:no-underline";
 const CONTACT_PILL =
-  "max-w-full rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-semibold hover:border-[#D0FF00]/45 hover:no-underline";
+  "max-w-full rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-semibold hover:border-[#FCD535]/45 hover:no-underline";
 
 function toBounty(id: number, tuple: BountyTuple): Bounty {
   return {
@@ -172,6 +173,26 @@ function cx(...parts: Array<string | false | null | undefined>) {
   return parts.filter(Boolean).join(" ");
 }
 
+/** The host buttons ship in Flap lime. These tints restyle them for the gold/violet theme;
+ *  the host's className merge keeps the last value for each custom property, so ours win. */
+const BUTTON_TINT: Record<string, string> = {
+  default:
+    "text-[#1C1300] [--ui20-chamfer-bg:#FCD535] [--ui20-chamfer-border:#FCD535] hover:[--ui20-chamfer-bg:#FFE680] hover:[--ui20-chamfer-border:#FFE680] focus-visible:ring-[#FCD535]/45",
+  secondary: "hover:text-[#FCD535] focus-visible:ring-[#FCD535]/45",
+  outline:
+    "[--ui20-chamfer-bg:#0C0A20] [--ui20-chamfer-border:#3A3560] hover:text-[#FCD535] hover:[--ui20-chamfer-border:#FCD535] focus-visible:ring-[#FCD535]/45",
+  ghost: "hover:text-[#FCD535] focus-visible:ring-[#FCD535]/45",
+  destructive: "focus-visible:ring-[#FCD535]/45",
+};
+
+function GButton({ className, ...props }: ComponentProps<typeof Button>) {
+  return <Button className={cx(BUTTON_TINT[props.variant ?? "default"], className)} {...props} />;
+}
+
+function GTxButton({ className, ...props }: ComponentProps<typeof TxButton>) {
+  return <TxButton className={cx(BUTTON_TINT[props.variant ?? "default"], className)} {...props} />;
+}
+
 type Translate = (key: string) => string;
 type Tab = "browse" | "post" | "profile" | "guide";
 type GuideRole = "poster" | "builder";
@@ -194,9 +215,9 @@ function Avatar({ address, className }: { address: string; className?: string })
 type ChipTone = "default" | "lime" | "cyan" | "amber" | "red";
 const CHIP_TONE: Record<ChipTone, string> = {
   default: "border-white/10 bg-white/5 text-white/70",
-  lime: "border-[#D0FF00]/30 bg-[#D0FF00]/10 text-[#D0FF00]",
-  cyan: "border-[#2EDEDB]/30 bg-[#2EDEDB]/10 text-[#2EDEDB]",
-  amber: "border-[#FFD166]/35 bg-[#FFD166]/10 text-[#FFD166]",
+  lime: "border-[#FCD535]/30 bg-[#FCD535]/10 text-[#FCD535]",
+  cyan: "border-[#22D3EE]/30 bg-[#22D3EE]/10 text-[#22D3EE]",
+  amber: "border-[#FF9F43]/35 bg-[#FF9F43]/10 text-[#FF9F43]",
   red: "border-[#FF8A91]/35 bg-[#FF8A91]/10 text-[#FF8A91]",
 };
 
@@ -239,21 +260,22 @@ function CategoryTag({ category, label }: { category: string; label: string }) {
 }
 
 function StatTile({ Icon, label, value, tone = "white" }: { Icon: LucideIcon; label: string; value: string; tone?: "lime" | "cyan" | "amber" | "white" }) {
-  const color = tone === "lime" ? "text-[#D0FF00]" : tone === "cyan" ? "text-[#2EDEDB]" : tone === "amber" ? "text-[#FFD166]" : "text-white";
+  const color = tone === "lime" ? "text-[#FCD535]" : tone === "cyan" ? "text-[#22D3EE]" : tone === "amber" ? "text-[#FF9F43]" : "text-white";
+  const glow = tone === "lime" ? "[text-shadow:0_0_24px_rgba(252,213,53,0.5)]" : tone === "cyan" ? "[text-shadow:0_0_24px_rgba(34,211,238,0.45)]" : "";
   return (
-    <div className="min-w-0 rounded-[12px] border border-white/10 bg-black/40 px-3 py-2.5 sm:px-4 sm:py-3">
+    <div className="min-w-0 rounded-[14px] border border-[#A88CFF]/20 bg-[#120E2C]/70 px-3 py-2.5 backdrop-blur-sm sm:px-4 sm:py-3">
       <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase text-white/45 sm:text-[11px] sm:tracking-wider">
         <Icon className={cx("hidden h-3.5 w-3.5 shrink-0 sm:block", color)} aria-hidden="true" />
         <span className="truncate">{label}</span>
       </div>
-      <div className={cx("mt-1.5 text-xl font-bold leading-none tabular-nums sm:text-2xl", color)}>{value}</div>
+      <div className={cx("mt-1.5 text-2xl font-black leading-none tabular-nums sm:text-3xl", color, glow)}>{value}</div>
     </div>
   );
 }
 
 function Hint({ children, Icon = Info, tone = "muted" }: { children: ReactNode; Icon?: LucideIcon; tone?: "muted" | "amber" }) {
   return (
-    <p className={cx("flex items-start gap-1.5 text-xs leading-5", tone === "amber" ? "text-[#FFD166]/90" : "text-white/55")}>
+    <p className={cx("flex items-start gap-1.5 text-xs leading-5", tone === "amber" ? "text-[#FF9F43]/90" : "text-white/55")}>
       <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span className="min-w-0">{children}</span>
     </p>
@@ -321,10 +343,9 @@ function LinkOrText({ value, label, locale }: { value: string; label: string; lo
 function ReputationChips({ rep, t }: { rep?: Reputation; t: Translate }) {
   if (!rep) return null;
   return (
+    <div className="space-y-2">
+    <LevelBar points={Number(rep.points)} label={t("levels.lv")} pointsLabel={t("labels.points")} nextLabel={t("levels.nextAt")} />
     <div className="flex flex-wrap gap-1.5">
-      <Chip Icon={Trophy} tone="lime">
-        {t("labels.points")} {rep.points.toString()}
-      </Chip>
       <Chip Icon={CheckCircle2}>
         {t("labels.completedCount")} {rep.completed.toString()}
       </Chip>
@@ -334,6 +355,7 @@ function ReputationChips({ rep, t }: { rep?: Reputation; t: Translate }) {
         </Chip>
       ) : null}
       {rep.blacklisted ? <Chip tone="red">{t("status.blacklisted")}</Chip> : null}
+    </div>
     </div>
   );
 }
@@ -375,7 +397,7 @@ function ContactPills({
 
 function ContactNote({ text }: { text: string }) {
   return (
-    <p className="flex items-start gap-1.5 text-[11px] leading-4 text-[#FFD166]/85">
+    <p className="flex items-start gap-1.5 text-[11px] leading-4 text-[#FF9F43]/85">
       <ShieldAlert className="mt-px h-3 w-3 shrink-0" aria-hidden="true" />
       <span>{text}</span>
     </p>
@@ -448,7 +470,7 @@ function BountyFace({
       <span className="flex items-end justify-between gap-3 border-t border-white/5 pt-3">
         <span className="block min-w-0">
           <span className={cx("block", LABEL)}>{t("labels.reward")}</span>
-          <span className="mt-1 flex min-w-0 items-center gap-1.5 text-base font-bold text-[#D0FF00]">
+          <span className="mt-1 flex min-w-0 items-center gap-1.5 text-base font-bold text-[#FCD535]">
             <Coins className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="truncate">{reward}</span>
           </span>
@@ -458,7 +480,7 @@ function BountyFace({
           {deadline ? live ? <Countdown targetTimeMs={deadline * 1000} fallback={formatDeadline(deadline)} /> : <span>{formatDeadline(deadline)}</span> : <span>-</span>}
           {expanded !== undefined ? (
             <ChevronDown
-              className={cx("ml-0.5 h-4 w-4 transition-transform duration-200", expanded ? "rotate-180 text-[#D0FF00]" : "text-white/40")}
+              className={cx("ml-0.5 h-4 w-4 transition-transform duration-200", expanded ? "rotate-180 text-[#FCD535]" : "text-white/40")}
               aria-hidden="true"
             />
           ) : null}
@@ -495,9 +517,9 @@ const GUIDE_STEP_COUNT = FLOW_NODES.length;
 const GUIDE_TICK_MS = 2400;
 
 const GUIDE_DETOURS: Array<{ key: string; Icon: LucideIcon; tone: string }> = [
-  { key: "guide.detour.reopen", Icon: RotateCcw, tone: "text-[#D0FF00]" },
+  { key: "guide.detour.reopen", Icon: RotateCcw, tone: "text-[#FCD535]" },
   { key: "guide.detour.expired", Icon: AlertTriangle, tone: "text-[#FF8A91]" },
-  { key: "guide.detour.timeout", Icon: Clock, tone: "text-[#2EDEDB]" },
+  { key: "guide.detour.timeout", Icon: Clock, tone: "text-[#22D3EE]" },
 ];
 
 const GUIDE_LIMITS: Array<{ label: string; value: string }> = [
@@ -537,7 +559,7 @@ const GUIDE_STEPS: Record<GuideRole, Array<{ title: string; body: string }>> = {
   ],
 };
 
-function SectionTitle({ Icon, children, tone = "text-[#D0FF00]" }: { Icon: LucideIcon; children: string; tone?: string }) {
+function SectionTitle({ Icon, children, tone = "text-[#FCD535]" }: { Icon: LucideIcon; children: string; tone?: string }) {
   return (
     <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/70">
       <Icon className={cx("h-4 w-4 shrink-0", tone)} aria-hidden="true" />
@@ -572,15 +594,15 @@ function FlowRail({
       <div className="relative">
         <div aria-hidden="true" className="pointer-events-none absolute top-[17px] h-[3px] sm:top-[21px]" style={{ left: inset, right: inset }}>
           <svg className="block h-full w-full" viewBox="0 0 100 3" preserveAspectRatio="none">
-            <line x1="0" y1="1.5" x2="100" y2="1.5" stroke="#3A3D42" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+            <line x1="0" y1="1.5" x2="100" y2="1.5" stroke="#3A3560" strokeWidth="3" vectorEffect="non-scaling-stroke" />
             <g style={{ transform: `scaleX(${progress})`, transformOrigin: "0 0", transition: "transform 700ms ease-out" }}>
-              <line x1="0" y1="1.5" x2="100" y2="1.5" stroke="#D0FF00" strokeOpacity="0.35" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+              <line x1="0" y1="1.5" x2="100" y2="1.5" stroke="#FCD535" strokeOpacity="0.35" strokeWidth="3" vectorEffect="non-scaling-stroke" />
               <line
                 x1="0"
                 y1="1.5"
                 x2="100"
                 y2="1.5"
-                stroke="#D0FF00"
+                stroke="#FCD535"
                 strokeWidth="3"
                 strokeDasharray="2 1.2"
                 vectorEffect="non-scaling-stroke"
@@ -607,13 +629,13 @@ function FlowRail({
                     amber && "border-dashed",
                     isActive
                       ? amber
-                        ? "border-[#FFD166] bg-[#1A1305] text-[#FFD166] shadow-[0_0_22px_-4px_rgba(255,209,102,0.7)]"
-                        : "border-[#D0FF00] bg-[#101400] text-[#D0FF00] shadow-[0_0_22px_-4px_rgba(208,255,0,0.7)]"
+                        ? "border-[#FF9F43] bg-[#1F1006] text-[#FF9F43] shadow-[0_0_22px_-4px_rgba(255,159,67,0.7)]"
+                        : "border-[#FCD535] bg-[#1C1300] text-[#FCD535] shadow-[0_0_22px_-4px_rgba(252,213,53,0.7)]"
                       : isDone
-                        ? "border-[#D0FF00]/50 text-[#D0FF00]/80"
+                        ? "border-[#FCD535]/50 text-[#FCD535]/80"
                         : amber
-                          ? "border-[#FFD166]/45 text-[#FFD166]/60"
-                          : "border-[#3A3D42] text-white/45",
+                          ? "border-[#FF9F43]/45 text-[#FF9F43]/60"
+                          : "border-[#3A3560] text-white/45",
                   )}
                 >
                   {isActive && playing ? (
@@ -621,7 +643,7 @@ function FlowRail({
                       aria-hidden="true"
                       className={cx(
                         "pointer-events-none absolute inset-0 animate-ping rounded-full border motion-reduce:animate-none",
-                        amber ? "border-[#FFD166]/60" : "border-[#D0FF00]/60",
+                        amber ? "border-[#FF9F43]/60" : "border-[#FCD535]/60",
                       )}
                     />
                   ) : null}
@@ -630,7 +652,7 @@ function FlowRail({
                 <span
                   className={cx(
                     "hidden break-words text-[11px] font-semibold uppercase leading-tight sm:block",
-                    isActive ? (amber ? "text-[#FFD166]" : "text-white") : "text-white/50",
+                    isActive ? (amber ? "text-[#FF9F43]" : "text-white") : "text-white/50",
                   )}
                 >
                   {t(node.key)}
@@ -640,7 +662,7 @@ function FlowRail({
           })}
         </div>
       </div>
-      <p className={cx("text-center text-xs font-semibold uppercase sm:hidden", activeNode.offChain ? "text-[#FFD166]" : "text-[#D0FF00]")}>
+      <p className={cx("text-center text-xs font-semibold uppercase sm:hidden", activeNode.offChain ? "text-[#FF9F43]" : "text-[#FCD535]")}>
         {active + 1} / {n} · {t(activeNode.key)}
       </p>
     </div>
@@ -652,13 +674,13 @@ function TrustNode({ Icon, label, detail, primary }: { Icon: LucideIcon; label: 
     <div
       className={cx(
         "relative z-10 flex h-full min-w-0 flex-col items-center justify-start gap-1.5 rounded-[12px] border px-1.5 py-2.5 text-center sm:p-3",
-        primary ? "border-[#D0FF00]/60 bg-[#101400]" : "border-[#3A3D42] bg-[#0B0D0E]",
+        primary ? "border-[#FCD535]/60 bg-[#1C1300]" : "border-[#3A3560] bg-[#0C0A20]",
       )}
     >
       <span
         className={cx(
           "flex h-8 w-8 shrink-0 items-center justify-center rounded-full border",
-          primary ? "border-[#D0FF00]/60 text-[#D0FF00]" : "border-white/15 text-white/70",
+          primary ? "border-[#FCD535]/60 text-[#FCD535]" : "border-white/15 text-white/70",
         )}
       >
         <Icon className="h-4 w-4" aria-hidden="true" />
@@ -687,7 +709,7 @@ function TrustDiagram({ t, tick, playing }: { t: Translate; tick: number; playin
             <path
               d="M0 48 C 0 6, 100 6, 100 48"
               fill="none"
-              stroke="#FFD166"
+              stroke="#FF9F43"
               strokeOpacity="0.9"
               strokeWidth="1.5"
               strokeDasharray="5 5"
@@ -697,20 +719,20 @@ function TrustDiagram({ t, tick, playing }: { t: Translate; tick: number; playin
           </svg>
         </div>
         <div className="absolute inset-x-0 top-0 flex justify-center px-6">
-          <span className="rounded-full border border-[#FFD166]/45 bg-[#1A1305] px-2.5 py-1 text-center text-[10px] font-semibold leading-tight text-[#FFD166] sm:text-[11px]">
+          <span className="rounded-full border border-[#FF9F43]/45 bg-[#1F1006] px-2.5 py-1 text-center text-[10px] font-semibold leading-tight text-[#FF9F43] sm:text-[11px]">
             {t("guide.trust.offchain")}
           </span>
         </div>
         <div className="relative grid grid-cols-3">
           <div aria-hidden="true" className="pointer-events-none absolute left-[16.667%] right-[16.667%] top-1/2 h-[3px] -translate-y-1/2">
             <svg className="block h-full w-full" viewBox="0 0 100 3" preserveAspectRatio="none">
-              <line x1="0" y1="1.5" x2="100" y2="1.5" stroke="#D0FF00" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+              <line x1="0" y1="1.5" x2="100" y2="1.5" stroke="#FCD535" strokeWidth="2" vectorEffect="non-scaling-stroke" />
               <line
                 x1="0"
                 y1="1.5"
                 x2="100"
                 y2="1.5"
-                stroke="#070808"
+                stroke="#07061A"
                 strokeWidth="2"
                 strokeDasharray="1 7"
                 vectorEffect="non-scaling-stroke"
@@ -732,13 +754,13 @@ function TrustDiagram({ t, tick, playing }: { t: Translate; tick: number; playin
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-white/60">
         <span className="flex items-center gap-1.5">
           <svg aria-hidden="true" className="h-2 w-6" viewBox="0 0 24 4">
-            <line x1="0" y1="2" x2="24" y2="2" stroke="#D0FF00" strokeWidth="2" />
+            <line x1="0" y1="2" x2="24" y2="2" stroke="#FCD535" strokeWidth="2" />
           </svg>
           {t("guide.trust.legendOn")}
         </span>
         <span className="flex items-center gap-1.5">
           <svg aria-hidden="true" className="h-2 w-6" viewBox="0 0 24 4">
-            <line x1="0" y1="2" x2="24" y2="2" stroke="#FFD166" strokeWidth="2" strokeDasharray="4 3" />
+            <line x1="0" y1="2" x2="24" y2="2" stroke="#FF9F43" strokeWidth="2" strokeDasharray="4 3" />
           </svg>
           {t("guide.trust.legendOff")}
         </span>
@@ -751,32 +773,32 @@ function TrustDiagram({ t, tick, playing }: { t: Translate; tick: number; playin
  *  status only, and that every contact handle is self-reported. */
 function SafetyPanel({ t }: { t: Translate }) {
   return (
-    <div className="space-y-3 rounded-[16px] border border-[#FFD166]/30 bg-gradient-to-b from-[#1A1305] to-black p-4">
-      <SectionTitle Icon={ShieldAlert} tone="text-[#FFD166]">
+    <div className="space-y-3 rounded-[16px] border border-[#FF9F43]/30 bg-gradient-to-b from-[#1F1006] to-black p-4">
+      <SectionTitle Icon={ShieldAlert} tone="text-[#FF9F43]">
         {t("safety.title")}
       </SectionTitle>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div className="rounded-[12px] border border-white/10 bg-black/40 p-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <Database className="h-4 w-4 shrink-0 text-[#D0FF00]" aria-hidden="true" />
+            <Database className="h-4 w-4 shrink-0 text-[#FCD535]" aria-hidden="true" />
             <span className="min-w-0">{t("safety.onchain.title")}</span>
           </div>
           <p className="mt-1.5 text-xs leading-5 text-white/65">{t("safety.onchain.body")}</p>
         </div>
         <div className="rounded-[12px] border border-white/10 bg-black/40 p-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <UserRound className="h-4 w-4 shrink-0 text-[#FFD166]" aria-hidden="true" />
+            <UserRound className="h-4 w-4 shrink-0 text-[#FF9F43]" aria-hidden="true" />
             <span className="min-w-0">{t("safety.contact.title")}</span>
           </div>
           <p className="mt-1.5 text-xs leading-5 text-white/65">{t("safety.contact.body")}</p>
         </div>
       </div>
       <div className="space-y-2">
-        <div className="text-xs font-semibold uppercase tracking-wider text-[#FFD166]">{t("safety.check.title")}</div>
+        <div className="text-xs font-semibold uppercase tracking-wider text-[#FF9F43]">{t("safety.check.title")}</div>
         <ul className="grid gap-2 sm:grid-cols-2">
           {SAFETY_CHECKS.map((key) => (
             <li key={key} className="flex items-start gap-2 text-xs leading-5 text-white/75">
-              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D0FF00]" aria-hidden="true" />
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FCD535]" aria-hidden="true" />
               <span className="min-w-0">{t(key)}</span>
             </li>
           ))}
@@ -831,14 +853,14 @@ function GuideView({ t }: { t: Translate }) {
                 onClick={() => switchRole(item)}
                 className={cx(
                   "h-8 min-w-0 truncate rounded-[8px] px-3 text-[11px] font-semibold uppercase tracking-wide transition-colors sm:text-xs",
-                  role === item ? "bg-[#D0FF00] text-black" : "text-white/60 hover:bg-white/5 hover:text-white",
+                  role === item ? "bg-[#FCD535] text-black" : "text-white/60 hover:bg-white/5 hover:text-white",
                 )}
               >
                 {t(item === "poster" ? "guide.role.poster" : "guide.role.builder")}
               </button>
             ))}
           </div>
-          <Button
+          <GButton
             size="sm"
             variant="outline"
             className="shrink-0"
@@ -847,7 +869,7 @@ function GuideView({ t }: { t: Translate }) {
           >
             {playing ? <Pause className="h-3.5 w-3.5" aria-hidden="true" /> : <Play className="h-3.5 w-3.5" aria-hidden="true" />}
             <span className="hidden sm:inline">{playing ? t("actions.pause") : t("actions.play")}</span>
-          </Button>
+          </GButton>
         </div>
 
         <FlowRail t={t} active={active} tick={tick} playing={playing} onSelect={pick} />
@@ -863,19 +885,19 @@ function GuideView({ t }: { t: Translate }) {
                   onClick={() => pick(index)}
                   className={cx(
                     "flex w-full items-start gap-3 rounded-[12px] border p-3 text-left transition-colors duration-300",
-                    isActive ? "border-[#D0FF00]/55 bg-[#101400]" : "border-white/10 bg-black/30 hover:border-white/20",
+                    isActive ? "border-[#FCD535]/55 bg-[#1C1300]" : "border-white/10 bg-black/30 hover:border-white/20",
                   )}
                 >
                   <span
                     className={cx(
                       "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold",
-                      isActive ? "bg-[#D0FF00] text-black" : "border border-white/15 text-white/60",
+                      isActive ? "bg-[#FCD535] text-black" : "border border-white/15 text-white/60",
                     )}
                   >
                     {index + 1}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className={cx("block text-sm font-semibold", isActive ? "text-[#D0FF00]" : "text-white")}>{t(step.title)}</span>
+                    <span className={cx("block text-sm font-semibold", isActive ? "text-[#FCD535]" : "text-white")}>{t(step.title)}</span>
                     <span className="mt-1 block text-xs leading-5 text-white/65">{t(step.body)}</span>
                   </span>
                 </button>
@@ -908,12 +930,195 @@ function GuideView({ t }: { t: Translate }) {
         <SectionTitle Icon={Clock}>{t("guide.limits.title")}</SectionTitle>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {GUIDE_LIMITS.map((item) => (
-            <div key={item.label} className="flex min-w-0 flex-col justify-between gap-2 rounded-[12px] border border-white/10 bg-[#0A0C0D] p-3">
+            <div key={item.label} className="flex min-w-0 flex-col justify-between gap-2 rounded-[12px] border border-white/10 bg-[#0E0B24] p-3">
               <div className="break-words text-[11px] font-medium uppercase leading-4 text-white/50">{t(item.label)}</div>
-              <div className="break-words text-base font-semibold leading-snug text-[#D0FF00]">{t(item.value)}</div>
+              <div className="break-words text-base font-semibold leading-snug text-[#FCD535]">{t(item.value)}</div>
             </div>
           ))}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Builder Finder art pinned through Flap's own image uploader (sdk.uploadImage / flap.sh).
+ *  An empty CID falls back to the built-in gradient mark, so the app never shows a broken image. */
+const BRAND_CIDS = {
+  mascot: "",
+  banner: "",
+};
+
+/** Cosmetic level from on-chain points (one approval = +100): level n starts at 50·n·(n−1),
+ *  so Lv2 = 100, Lv3 = 300, Lv4 = 600, Lv5 = 1000. Purely a UI reading of `points`. */
+function levelFor(points: number) {
+  let level = 1;
+  while (level < 99 && 50 * (level + 1) * level <= points) level += 1;
+  const floor = 50 * level * (level - 1);
+  const next = 50 * (level + 1) * level;
+  return { level, next, pct: Math.max(0, Math.min(100, Math.round(((points - floor) / (next - floor)) * 100))) };
+}
+
+/** Deterministic star positions (no randomness, so server and client render the same). */
+const STARS = Array.from({ length: 36 }, (_, i) => ({
+  left: (i * 37.7) % 100,
+  top: (i * 23.3) % 64,
+  size: 1 + (i % 3),
+  delay: ((i % 7) * 0.45).toFixed(2),
+  duration: (2.4 + (i % 5) * 0.7).toFixed(2),
+}));
+
+function Stars({ count }: { count: number }) {
+  return (
+    <>
+      {STARS.slice(0, count).map((star, index) => (
+        <span
+          key={index}
+          className="absolute animate-pulse rounded-full bg-white shadow-[0_0_6px_rgba(255,255,255,0.9)] motion-reduce:animate-none"
+          style={{
+            left: `${star.left}%`,
+            top: `${star.top}%`,
+            width: star.size,
+            height: star.size,
+            animationDelay: `${star.delay}s`,
+            animationDuration: `${star.duration}s`,
+          }}
+        />
+      ))}
+    </>
+  );
+}
+
+/** Page-wide backdrop: slow violet and gold glows plus a few pulsing sparks behind every tab. */
+function NightSky() {
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+      <div className="absolute left-1/2 top-[30%] h-[520px] w-[90%] -translate-x-1/2 animate-pulse rounded-full bg-[#6D28D9]/15 blur-[120px] [animation-duration:11s] motion-reduce:animate-none" />
+      <div className="absolute -left-[10%] bottom-[5%] h-[420px] w-[50%] animate-pulse rounded-full bg-[#FCD535]/5 blur-[110px] [animation-delay:3s] [animation-duration:13s] motion-reduce:animate-none" />
+      {[12, 28, 46, 63, 79, 91].map((left, index) => (
+        <span
+          key={left}
+          className={cx(
+            "absolute h-1.5 w-1.5 animate-pulse rounded-full motion-reduce:animate-none",
+            index % 2 ? "bg-[#FCD535]/80 shadow-[0_0_14px_4px_rgba(252,213,53,0.45)]" : "bg-[#C084FC]/80 shadow-[0_0_14px_4px_rgba(168,85,247,0.45)]",
+          )}
+          style={{ left: `${left}%`, top: `${18 + ((index * 29) % 70)}%`, animationDelay: `${index * 0.9}s`, animationDuration: `${5 + (index % 3) * 2}s` }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** Gentle up-and-down float. Updates the transform on a ref (no React re-render) and stays
+ *  still when the viewer asked for reduced motion: the probe is hidden by motion-reduce. */
+function Floating({ children, amplitude = 10, period = 7000, className }: { children: ReactNode; amplitude?: number; period?: number; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const probe = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!probe.current || probe.current.offsetParent === null) return undefined;
+    const start = Date.now();
+    const id = setInterval(() => {
+      const y = Math.sin(((Date.now() - start) / period) * Math.PI * 2) * amplitude;
+      if (ref.current) ref.current.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0)`;
+    }, 33);
+    return () => clearInterval(id);
+  }, [amplitude, period]);
+  return (
+    <div ref={ref} className={cx("relative will-change-transform", className)}>
+      <span ref={probe} aria-hidden="true" className="absolute left-0 top-0 h-px w-px motion-reduce:hidden" />
+      {children}
+    </div>
+  );
+}
+
+function BrandMark() {
+  return (
+    <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-black shadow-[0_0_0_1px_rgba(252,213,53,0.35),0_10px_30px_-10px_rgba(252,213,53,0.8)] sm:h-12 sm:w-12">
+      {BRAND_CIDS.mascot ? (
+        <IpfsImage alt="" cid={BRAND_CIDS.mascot} loading="eager" className="h-full w-full scale-125 object-cover" />
+      ) : (
+        <span className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#FFE680] to-[#F5A300] text-[#1C1300]">
+          <Hammer className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
+        </span>
+      )}
+    </span>
+  );
+}
+
+function HeroBanner({ alt, rewardTitle, rewardBody }: { alt: string; rewardTitle: string; rewardBody: string }) {
+  return (
+    <Floating className="min-w-0 pb-6 lg:pb-0">
+      <div aria-hidden="true" className="absolute -inset-5 rounded-[36px] bg-gradient-to-br from-[#FCD535]/40 to-[#A855F7]/45 opacity-70 blur-[40px]" />
+      <div className="relative rounded-[26px] bg-gradient-to-br from-[#FCD535] via-[#A855F7] to-[#FCD535] p-[2px]">
+        <div className="relative aspect-[2064/960] overflow-hidden rounded-[24px] bg-black">
+          {BRAND_CIDS.banner ? (
+            <IpfsImage alt={alt} cid={BRAND_CIDS.banner} loading="eager" className="block h-full w-full object-cover" />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_30%_30%,rgba(252,213,53,0.35),transparent_55%),radial-gradient(circle_at_75%_70%,rgba(168,85,247,0.45),transparent_60%)]">
+              <Trophy className="h-16 w-16 text-[#FCD535]/80" aria-hidden="true" />
+            </div>
+          )}
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 animate-shimmer bg-[linear-gradient(110deg,transparent_35%,rgba(255,255,255,0.14)_50%,transparent_65%)] bg-[length:250%_100%] [animation-duration:7s] motion-reduce:animate-none" />
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 shadow-[inset_0_0_80px_rgba(0,0,0,0.55)]" />
+        </div>
+      </div>
+      <div className="absolute -bottom-1 left-3 flex items-center gap-2.5 rounded-[14px] border border-[#A88CFF]/20 bg-[#120E2C] px-3 py-2 shadow-[0_20px_40px_-20px_rgba(0,0,0,0.8)] sm:-left-4 lg:-bottom-5">
+        <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#FCD535]/15 text-[#FCD535]">
+          <Trophy className="h-4 w-4" aria-hidden="true" />
+        </span>
+        <span className="text-xs leading-4">
+          <b className="block text-white">{rewardTitle}</b>
+          <span className="text-[#ABA5CC]">{rewardBody}</span>
+        </span>
+      </div>
+    </Floating>
+  );
+}
+
+/** The mascot as the board's guide, with a speech bubble above the bounty and builder lists. */
+function MascotGuide({ title, body }: { title: string; body: string }) {
+  return (
+    <div className="flex items-end gap-3">
+      <Floating amplitude={6} period={4500} className="h-16 w-16 shrink-0 mix-blend-lighten sm:h-20 sm:w-20">
+        {BRAND_CIDS.mascot ? (
+          <IpfsImage alt="" cid={BRAND_CIDS.mascot} className="h-full w-full object-cover" />
+        ) : (
+          <span className="flex h-full w-full items-center justify-center rounded-[18px] bg-gradient-to-br from-[#FFE680] to-[#F5A300] text-[#1C1300]">
+            <Hammer className="h-7 w-7" aria-hidden="true" />
+          </span>
+        )}
+      </Floating>
+      <div className="relative min-w-0 flex-1 rounded-[16px] border border-[#A88CFF]/20 bg-[#120E2C]/80 px-3.5 py-2.5 sm:px-4 sm:py-3">
+        <span aria-hidden="true" className="absolute -left-[7px] bottom-5 h-3 w-3 rotate-45 border-b border-l border-[#A88CFF]/20 bg-[#120E2C]" />
+        <p className="text-[11px] font-black uppercase tracking-[0.1em] text-[#FCD535]">{title}</p>
+        <p className="mt-0.5 text-sm leading-5 text-white/85">{body}</p>
+      </div>
+    </div>
+  );
+}
+
+/** Level badge + XP bar for a builder's on-chain points. */
+function LevelBar({ points, label, pointsLabel, nextLabel }: { points: number; label: string; pointsLabel: string; nextLabel: string }) {
+  const { level, next, pct } = levelFor(points);
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-[0.06em] text-[#ABA5CC]">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="rounded-full bg-[#FCD535] px-2 py-0.5 text-[10px] font-black text-[#1C1300] shadow-[0_0_14px_rgba(252,213,53,0.55)]">
+            {label} {level}
+          </span>
+          <span className="tabular-nums">
+            {pointsLabel} {points}
+          </span>
+        </span>
+        <span className="tabular-nums">
+          {nextLabel} {next}
+        </span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-white/10">
+        <div
+          className="h-full rounded-full bg-gradient-to-r from-[#F5A300] to-[#FCD535] shadow-[0_0_12px_rgba(252,213,53,0.7)] transition-[width] duration-700"
+          style={{ width: `${Math.max(pct, 4)}%` }}
+        />
       </div>
     </div>
   );
@@ -1502,9 +1707,9 @@ export default function Component() {
       <Alert tone="warning">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span>{t("errors.contactRequired")}</span>
-          <Button size="sm" variant="outline" onClick={() => setTab("profile")}>
+          <GButton size="sm" variant="outline" onClick={() => setTab("profile")}>
             {t("tabs.profile")}
-          </Button>
+          </GButton>
         </div>
       </Alert>
     ) : null;
@@ -1512,76 +1717,108 @@ export default function Component() {
   const previewDeadline = postDeadline ? Math.floor(new Date(`${postDeadline}T23:59:59Z`).getTime() / 1000) || 0 : 0;
 
   return (
-    <div className="min-h-screen w-full p-3 sm:p-6">
-      <div className="mx-auto w-full max-w-6xl space-y-4">
-        <section className="relative overflow-hidden rounded-[20px] border border-white/10 bg-[#070808]">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(90%_130%_at_0%_0%,rgba(208,255,0,0.16),transparent_55%),radial-gradient(60%_100%_at_100%_0%,rgba(46,222,219,0.08),transparent_60%)]"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.03)_1px,transparent_1px)] bg-[length:32px_32px] [mask-image:linear-gradient(to_bottom,black,transparent)]"
-          />
-          <div className="relative space-y-4 p-4 sm:p-6">
-            <div className="flex items-start justify-between gap-3">
+    <div className="relative min-h-screen w-full overflow-hidden bg-[#07061A] p-3 sm:p-6">
+      <NightSky />
+      <div className="relative mx-auto w-full max-w-6xl space-y-4">
+        <section className="relative overflow-hidden rounded-[24px] border border-[#A88CFF]/20 bg-[#0C0A20]/80 shadow-[0_40px_120px_-60px_rgba(168,85,247,0.8)]">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+            <div className="absolute -left-[15%] -top-40 h-[420px] w-[70%] animate-pulse rounded-full bg-[#A855F7]/30 blur-[90px] [animation-duration:7s] motion-reduce:animate-none" />
+            <div className="absolute -right-[20%] top-1/3 h-[380px] w-[60%] animate-pulse rounded-full bg-[#FCD535]/15 blur-[100px] [animation-delay:2s] [animation-duration:9s] motion-reduce:animate-none" />
+            <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.035)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.035)_1px,transparent_1px)] bg-[length:40px_40px] [mask-image:linear-gradient(to_bottom,black,transparent_70%)]" />
+            <Stars count={STARS.length} />
+          </div>
+          <div className="relative p-4 sm:p-6 lg:p-8">
+            <div className="flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-gradient-to-br from-[#E4FF5C] to-[#9BC400] text-black shadow-[0_10px_30px_-10px_rgba(208,255,0,0.85)] sm:h-12 sm:w-12 sm:rounded-[14px]">
-                  <Hammer className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="break-words text-base font-bold uppercase leading-tight tracking-wide text-white sm:text-2xl">{t("app.title")}</h2>
-                  <p className="mt-0.5 hidden text-sm leading-6 text-white/60 sm:block">{t("app.subtitle")}</p>
-                </div>
+                <BrandMark />
+                <h2 className="min-w-0 truncate text-base font-black uppercase tracking-[0.06em] text-white sm:text-xl">
+                  <span className="text-[#FCD535]">{t("hero.brandFirst")}</span> {t("hero.brandSecond")}
+                </h2>
               </div>
               <div className="shrink-0">
                 {wallet.isConnected ? (
                   <span
                     className={cx(
                       "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold",
-                      wallet.isWrongNetwork ? "border-[#FFD166]/40 bg-[#1A1305] text-[#FFD166]" : "border-[#D0FF00]/30 bg-[#101400] text-[#D0FF00]",
+                      wallet.isWrongNetwork ? "border-[#FF9F43]/40 bg-[#1F1006] text-[#FF9F43]" : "border-[#FCD535]/30 bg-[#1C1300] text-[#FCD535]",
                     )}
                     title={wallet.address}
                   >
-                    <span aria-hidden="true" className={cx("h-1.5 w-1.5 rounded-full", wallet.isWrongNetwork ? "bg-[#FFD166]" : "bg-[#D0FF00]")} />
+                    <span aria-hidden="true" className={cx("h-1.5 w-1.5 rounded-full", wallet.isWrongNetwork ? "bg-[#FF9F43]" : "bg-[#FCD535]")} />
                     {shortAddr(wallet.address ?? "")}
                   </span>
                 ) : (
-                  <Button size="sm" onClick={() => wallet.connect()}>
+                  <GButton size="sm" onClick={() => wallet.connect()}>
                     {t("actions.connect")}
-                  </Button>
+                  </GButton>
                 )}
               </div>
             </div>
-            <p className="text-xs leading-5 text-white/60 sm:hidden">{t("app.subtitle")}</p>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D0FF00]/30 bg-[#101400]/80 px-2.5 py-1 text-[11px] font-semibold text-[#D0FF00]">
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                {t("hero.pointsOnly")}
-              </span>
-              <ExternalLink url={OFFICIAL_X_URL} locale={locale} className="text-xs text-white/50 hover:text-[#D0FF00]">
-                {t("actions.followX")}
-              </ExternalLink>
-            </div>
-            <div className="grid grid-cols-3 gap-2 sm:gap-3">
-              <StatTile Icon={Coins} label={t("stats.open")} value={String(openCount)} tone="lime" />
-              <StatTile Icon={Users} label={t("stats.builders")} value={String(builderCount)} />
-              <StatTile Icon={CheckCircle2} label={t("stats.completed")} value={String(completedCount)} tone="cyan" />
+            <div className="mt-6 grid items-center gap-8 lg:mt-8 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-10">
+              <div className="min-w-0 space-y-5">
+                <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[11px] font-bold uppercase tracking-[0.08em] text-[#ABA5CC]">
+                  <span className="relative flex h-2 w-2">
+                    <span aria-hidden="true" className="absolute inset-0 animate-ping rounded-full bg-[#FCD535] motion-reduce:animate-none" />
+                    <span className="relative h-2 w-2 rounded-full bg-[#FCD535]" />
+                  </span>
+                  {t("hero.live")}
+                </span>
+                <h1 className="break-words text-[34px] font-black uppercase leading-[1.02] tracking-[-0.02em] text-white sm:text-5xl lg:text-6xl">
+                  {t("hero.headline1")}
+                  <br />
+                  <span className="animate-shimmer bg-[linear-gradient(90deg,#FFE680,#FCD535,#F5A300,#C084FC,#FFE680)] bg-[length:200%_auto] bg-clip-text text-transparent [animation-duration:6s] motion-reduce:animate-none">
+                    {t("hero.headline2")}
+                  </span>
+                </h1>
+                <p className="max-w-xl text-sm leading-6 text-[#ABA5CC] sm:text-base sm:leading-7">{t("app.subtitle")}</p>
+                <div className="flex flex-wrap gap-2.5">
+                  <GButton size="lg" onClick={() => setTab("post")}>
+                    <SquarePen className="h-4 w-4" aria-hidden="true" />
+                    {t("hero.ctaPost")}
+                  </GButton>
+                  <GButton
+                    size="lg"
+                    variant="outline"
+                    onClick={() => {
+                      setTab("browse");
+                      setBrowseView("bounties");
+                    }}
+                  >
+                    {t("hero.ctaBrowse")}
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </GButton>
+                </div>
+                <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                  <StatTile Icon={Coins} label={t("stats.open")} value={String(openCount)} tone="lime" />
+                  <StatTile Icon={Users} label={t("stats.builders")} value={String(builderCount)} />
+                  <StatTile Icon={CheckCircle2} label={t("stats.completed")} value={String(completedCount)} tone="cyan" />
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FCD535]/30 bg-[#1C1300]/80 px-2.5 py-1 text-[11px] font-semibold text-[#FCD535]">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {t("hero.pointsOnly")}
+                  </span>
+                  <ExternalLink url={OFFICIAL_X_URL} locale={locale} className="text-xs text-white/50 hover:text-[#FCD535]">
+                    {t("actions.followX")}
+                  </ExternalLink>
+                </div>
+              </div>
+              <HeroBanner alt={t("hero.bannerAlt")} rewardTitle={t("hero.rewardTitle")} rewardBody={t("hero.rewardBody")} />
             </div>
           </div>
         </section>
 
-        <div className="flex items-start gap-2.5 rounded-[14px] border border-[#FFD166]/25 bg-[#FFD166]/5 px-3 py-2.5 sm:items-center sm:px-4">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#FFD166] sm:mt-0" aria-hidden="true" />
+        <div className="flex items-start gap-2.5 rounded-[14px] border border-[#FF9F43]/25 bg-[#FF9F43]/5 px-3 py-2.5 sm:items-center sm:px-4">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#FF9F43] sm:mt-0" aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] leading-[18px] text-[#FFD166]/85 sm:text-xs sm:leading-5">
-              <span className="font-semibold text-[#FFD166]">{t("safety.strip.title")}</span> {t("safety.strip.body")}
+            <p className="text-[11px] leading-[18px] text-[#FF9F43]/85 sm:text-xs sm:leading-5">
+              <span className="font-semibold text-[#FF9F43]">{t("safety.strip.title")}</span> {t("safety.strip.body")}
             </p>
             {tab !== "guide" ? (
               <button
                 type="button"
                 onClick={() => setTab("guide")}
-                className="mt-1 text-[11px] font-semibold uppercase tracking-wide text-[#FFD166] hover:underline sm:hidden"
+                className="mt-1 text-[11px] font-semibold uppercase tracking-wide text-[#FF9F43] hover:underline sm:hidden"
               >
                 {t("actions.readGuide")}
               </button>
@@ -1591,7 +1828,7 @@ export default function Component() {
             <button
               type="button"
               onClick={() => setTab("guide")}
-              className="hidden shrink-0 rounded-[6px] px-1 text-xs font-semibold uppercase tracking-wide text-[#FFD166] hover:underline sm:block"
+              className="hidden shrink-0 rounded-[6px] px-1 text-xs font-semibold uppercase tracking-wide text-[#FF9F43] hover:underline sm:block"
             >
               {t("actions.readGuide")}
             </button>
@@ -1608,8 +1845,8 @@ export default function Component() {
                 aria-current={on ? "page" : undefined}
                 onClick={() => setTab(item.id)}
                 className={cx(
-                  "flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-[10px] px-1.5 text-[11px] font-semibold uppercase tracking-wide transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D0FF00]/45 sm:text-xs",
-                  on ? "bg-[#D0FF00] text-black shadow-[0_8px_24px_-12px_rgba(208,255,0,0.9)]" : "text-white/55 hover:bg-white/5 hover:text-white",
+                  "flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-[10px] px-1.5 text-[11px] font-semibold uppercase tracking-wide transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FCD535]/45 sm:text-xs",
+                  on ? "bg-[#FCD535] text-black shadow-[0_8px_24px_-12px_rgba(252,213,53,0.9)]" : "text-white/55 hover:bg-white/5 hover:text-white",
                 )}
               >
                 <item.Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -1624,9 +1861,9 @@ export default function Component() {
           <Alert tone="warning">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>{t("errors.wrongNetwork")}</span>
-              <Button size="sm" variant="outline" onClick={() => void wallet.switchChain()}>
+              <GButton size="sm" variant="outline" onClick={() => void wallet.switchChain()}>
                 {wallet.requiredChainLabel}
-              </Button>
+              </GButton>
             </div>
           </Alert>
         ) : null}
@@ -1635,16 +1872,20 @@ export default function Component() {
           <Alert tone="danger">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>{loadError}</span>
-              <Button size="sm" variant="outline" onClick={retryLoad}>
+              <GButton size="sm" variant="outline" onClick={retryLoad}>
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 {t("actions.retry")}
-              </Button>
+              </GButton>
             </div>
           </Alert>
         ) : null}
 
         {tab === "browse" ? (
           <div className="space-y-3">
+            <MascotGuide
+              title={t(browseView === "builders" ? "mascot.buildersTitle" : "mascot.bountiesTitle")}
+              body={t(browseView === "builders" ? "mascot.buildersBody" : "mascot.bountiesBody")}
+            />
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="grid grid-cols-2 gap-1 rounded-[12px] border border-white/10 bg-white/[0.03] p-1 sm:w-72">
                 {(["bounties", "builders"] as const).map((view) => {
@@ -1658,7 +1899,7 @@ export default function Component() {
                       onClick={() => setBrowseView(view)}
                       className={cx(
                         "flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-[8px] text-xs font-semibold transition-colors",
-                        on ? "bg-white/10 text-[#D0FF00]" : "text-white/55 hover:text-white",
+                        on ? "bg-white/10 text-[#FCD535]" : "text-white/55 hover:text-white",
                       )}
                     >
                       <ViewIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -1679,7 +1920,7 @@ export default function Component() {
                         onClick={() => setCategoryFilter(cat)}
                         className={cx(
                           "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
-                          on ? "border-[#D0FF00] bg-[#D0FF00] text-black" : "border-white/10 bg-white/[0.03] text-white/65 hover:border-white/25 hover:text-white",
+                          on ? "border-[#FCD535] bg-[#FCD535] text-black" : "border-white/10 bg-white/[0.03] text-white/65 hover:border-white/25 hover:text-white",
                         )}
                       >
                         {cat === "All" ? t("categories.all") : t(CATEGORY_I18N_KEYS[cat])}
@@ -1702,10 +1943,10 @@ export default function Component() {
                         onClick={() => setOpenForWorkOnly(onlyOpen)}
                         className={cx(
                           "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
-                          on ? "border-[#D0FF00] bg-[#D0FF00] text-black" : "border-white/10 bg-white/[0.03] text-white/65 hover:border-white/25 hover:text-white",
+                          on ? "border-[#FCD535] bg-[#FCD535] text-black" : "border-white/10 bg-white/[0.03] text-white/65 hover:border-white/25 hover:text-white",
                         )}
                       >
-                        {onlyOpen ? <span aria-hidden="true" className={cx("h-1.5 w-1.5 rounded-full", on ? "bg-black" : "bg-[#D0FF00]")} /> : null}
+                        {onlyOpen ? <span aria-hidden="true" className={cx("h-1.5 w-1.5 rounded-full", on ? "bg-black" : "bg-[#FCD535]")} /> : null}
                         {onlyOpen ? t("labels.openForWork") : t("categories.all")}
                       </button>
                     );
@@ -1729,9 +1970,9 @@ export default function Component() {
                     Icon={Coins}
                     text={t("states.noBounties")}
                     action={
-                      <Button size="sm" variant="outline" onClick={() => setTab("post")}>
+                      <GButton size="sm" variant="outline" onClick={() => setTab("post")}>
                         {t("tabs.post")}
-                      </Button>
+                      </GButton>
                     }
                   />
                 ) : null}
@@ -1759,11 +2000,11 @@ export default function Component() {
                       <article
                         key={bounty.id}
                         className={cx(
-                          "rounded-[16px] border bg-gradient-to-b from-[#0D1011] to-[#070808] transition-colors duration-200",
+                          "rounded-[16px] border bg-gradient-to-b from-[#130F2E] to-[#07061A] transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5",
                           isExpanded
-                            ? "border-[#D0FF00]/40 shadow-[0_24px_60px_-36px_rgba(208,255,0,0.55)]"
+                            ? "border-[#FCD535]/40 shadow-[0_24px_60px_-36px_rgba(252,213,53,0.55)]"
                             : needsAction
-                              ? "border-[#FFD166]/40 hover:border-[#FFD166]/65"
+                              ? "border-[#FF9F43]/40 hover:border-[#FF9F43]/65"
                               : "border-white/10 hover:border-white/25",
                         )}
                       >
@@ -1771,7 +2012,7 @@ export default function Component() {
                           type="button"
                           aria-expanded={isExpanded}
                           onClick={() => setExpandedBountyId(isExpanded ? null : bounty.id)}
-                          className="block w-full rounded-[16px] p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D0FF00]/45"
+                          className="block w-full rounded-[16px] p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FCD535]/45"
                         >
                           <BountyFace
                             t={t}
@@ -1852,7 +2093,7 @@ export default function Component() {
                             {bounty.status >= 2 ? <LinkOrText value={bounty.proofLink} label={t("labels.proof")} locale={locale} /> : null}
 
                             {(bounty.status === 0 || bounty.status === 1) && deadlinePassed ? (
-                              <TxButton
+                              <GTxButton
                                 className="w-full"
                                 idleLabel={t("actions.markExpired")}
                                 state={activeId === bounty.id ? txState : "idle"}
@@ -1865,18 +2106,18 @@ export default function Component() {
                             {bounty.status === 0 && isPoster ? (
                               <div className="space-y-2">
                                 <div className="grid grid-cols-2 gap-2">
-                                  <Button size="sm" variant="outline" onClick={() => void toggleApplicants(bounty.id)}>
+                                  <GButton size="sm" variant="outline" onClick={() => void toggleApplicants(bounty.id)}>
                                     <Users className="h-3.5 w-3.5" aria-hidden="true" />
                                     {t("actions.viewApplicants")}
-                                  </Button>
-                                  <Button
+                                  </GButton>
+                                  <GButton
                                     size="sm"
                                     variant="outline"
                                     onClick={() => void runWrite("cancelBounty", [BigInt(bounty.id)], bounty.id, t("messages.cancelSuccess"))}
                                     disabled={!canWrite || busy}
                                   >
                                     {t("actions.cancel")}
-                                  </Button>
+                                  </GButton>
                                 </div>
                                 {!hasSelectLeadTime && !deadlinePassed ? <Hint Icon={Clock}>{t("states.tooCloseToSelect")}</Hint> : null}
                                 {applicantsOpenId === bounty.id ? (
@@ -1901,12 +2142,12 @@ export default function Component() {
                                             </span>
                                           </span>
                                           <div className="flex gap-1.5">
-                                            <Button size="sm" variant="outline" onClick={() => void removeApplicant(bounty.id, applicant)} disabled={!canWrite || busy}>
+                                            <GButton size="sm" variant="outline" onClick={() => void removeApplicant(bounty.id, applicant)} disabled={!canWrite || busy}>
                                               {t("actions.removeApplicant")}
-                                            </Button>
-                                            <Button size="sm" onClick={() => void selectApplicant(bounty.id, applicant)} disabled={!canWrite || busy || !hasSelectLeadTime}>
+                                            </GButton>
+                                            <GButton size="sm" onClick={() => void selectApplicant(bounty.id, applicant)} disabled={!canWrite || busy || !hasSelectLeadTime}>
                                               {t("actions.select")}
-                                            </Button>
+                                            </GButton>
                                           </div>
                                         </div>
                                         <ReputationChips rep={reputations[applicant.toLowerCase()]} t={t} />
@@ -1920,7 +2161,7 @@ export default function Component() {
 
                             {bounty.status === 0 && !isPoster ? (
                               myApplied[bounty.id] ? (
-                                <TxButton
+                                <GTxButton
                                   className="w-full"
                                   variant="outline"
                                   idleLabel={t("actions.withdraw")}
@@ -1929,7 +2170,7 @@ export default function Component() {
                                   disabled={!canWrite || busy}
                                 />
                               ) : hasSelectLeadTime ? (
-                                <TxButton
+                                <GTxButton
                                   className="w-full"
                                   idleLabel={t("actions.apply")}
                                   state={activeId === bounty.id ? txState : "idle"}
@@ -1954,7 +2195,7 @@ export default function Component() {
                                 ) : proofDraftId === bounty.id ? (
                                   <div className="space-y-2">
                                     <Input value={proofDraft} placeholder={t("placeholders.proofLink")} onChange={(event) => setProofDraft(event.target.value)} />
-                                    <TxButton
+                                    <GTxButton
                                       className="w-full"
                                       idleLabel={t("actions.submitProof")}
                                       state={activeId === bounty.id ? txState : "idle"}
@@ -1963,12 +2204,12 @@ export default function Component() {
                                     />
                                   </div>
                                 ) : (
-                                  <Button className="w-full" size="sm" onClick={() => setProofDraftId(bounty.id)} disabled={!canWrite}>
+                                  <GButton className="w-full" size="sm" onClick={() => setProofDraftId(bounty.id)} disabled={!canWrite}>
                                     <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
                                     {t("actions.submitProof")}
-                                  </Button>
+                                  </GButton>
                                 )}
-                                <Button
+                                <GButton
                                   className="w-full"
                                   size="sm"
                                   variant="outline"
@@ -1976,7 +2217,7 @@ export default function Component() {
                                   disabled={!canWrite || busy || !hasSelectLeadTime}
                                 >
                                   {t("actions.release")}
-                                </Button>
+                                </GButton>
                                 {!hasSelectLeadTime && !deadlinePassed ? <Hint Icon={Clock}>{t("states.tooCloseToRelease")}</Hint> : null}
                               </div>
                             ) : null}
@@ -1993,7 +2234,7 @@ export default function Component() {
                                   )}
                                 </Hint>
                                 <div className={canClaimAbandoned ? "" : "grid grid-cols-2 gap-2"}>
-                                  <TxButton
+                                  <GTxButton
                                     className={canClaimAbandoned ? "w-full" : undefined}
                                     idleLabel={t("actions.approve")}
                                     state={activeId === bounty.id ? txState : "idle"}
@@ -2001,19 +2242,19 @@ export default function Component() {
                                     disabled={!canWrite || busy}
                                   />
                                   {!canClaimAbandoned ? (
-                                    <Button size="default" variant="outline" onClick={() => setRejectConfirmId(bounty.id)} disabled={!canWrite || busy}>
+                                    <GButton size="default" variant="outline" onClick={() => setRejectConfirmId(bounty.id)} disabled={!canWrite || busy}>
                                       {t("actions.reject")}
-                                    </Button>
+                                    </GButton>
                                   ) : null}
                                 </div>
                                 {rejectConfirmId === bounty.id ? (
                                   <div className="space-y-2 rounded-[12px] border border-[#FF8A91]/30 bg-[#1D0709]/60 p-3">
                                     <p className="text-xs leading-5 text-white/70">{t("confirm.reject")}</p>
                                     <div className="grid grid-cols-2 gap-2">
-                                      <Button size="sm" variant="outline" onClick={() => setRejectConfirmId(null)} disabled={busy}>
+                                      <GButton size="sm" variant="outline" onClick={() => setRejectConfirmId(null)} disabled={busy}>
                                         {t("actions.cancel")}
-                                      </Button>
-                                      <TxButton
+                                      </GButton>
+                                      <GTxButton
                                         size="sm"
                                         variant="destructive"
                                         idleLabel={t("actions.confirmReject")}
@@ -2035,7 +2276,7 @@ export default function Component() {
                               </div>
                             ) : bounty.status === 2 && isBuilder ? (
                               canClaimAbandoned ? (
-                                <TxButton
+                                <GTxButton
                                   className="w-full"
                                   idleLabel={t("actions.claimAbandoned")}
                                   state={activeId === bounty.id ? txState : "idle"}
@@ -2053,7 +2294,7 @@ export default function Component() {
                               bounty.nonPaymentReported ? (
                                 <Hint Icon={CheckCircle2}>{t("states.alreadyReported")}</Hint>
                               ) : (
-                                <Button
+                                <GButton
                                   className="w-full"
                                   size="sm"
                                   variant="outline"
@@ -2061,7 +2302,7 @@ export default function Component() {
                                   disabled={!canWrite || busy}
                                 >
                                   {t("actions.report")}
-                                </Button>
+                                </GButton>
                               )
                             ) : null}
                           </div>
@@ -2071,9 +2312,9 @@ export default function Component() {
                   })}
                 </div>
                 {bountyLimit < bountyTotal ? (
-                  <Button className="w-full" size="sm" variant="outline" onClick={() => setBountyLimit((limit) => limit + PAGE_SIZE)}>
+                  <GButton className="w-full" size="sm" variant="outline" onClick={() => setBountyLimit((limit) => limit + PAGE_SIZE)}>
                     {t("actions.loadMore")}
-                  </Button>
+                  </GButton>
                 ) : null}
               </>
             ) : (
@@ -2103,15 +2344,15 @@ export default function Component() {
                           <article
                             key={addr}
                             className={cx(
-                              "rounded-[16px] border bg-gradient-to-b from-[#0D1011] to-[#070808] transition-colors duration-200",
-                              isExpanded ? "border-[#D0FF00]/40 shadow-[0_24px_60px_-36px_rgba(208,255,0,0.55)]" : "border-white/10 hover:border-white/25",
+                              "rounded-[16px] border bg-gradient-to-b from-[#130F2E] to-[#07061A] transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5",
+                              isExpanded ? "border-[#FCD535]/40 shadow-[0_24px_60px_-36px_rgba(252,213,53,0.55)]" : "border-white/10 hover:border-white/25",
                             )}
                           >
                             <button
                               type="button"
                               aria-expanded={isExpanded}
                               onClick={() => setExpandedBuilderKey(isExpanded ? null : key)}
-                              className="block w-full space-y-3 rounded-[16px] p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D0FF00]/45"
+                              className="block w-full space-y-3 rounded-[16px] p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FCD535]/45"
                             >
                               <span className="flex items-start gap-3">
                                 <Avatar address={addr} className="h-10 w-10" />
@@ -2121,21 +2362,21 @@ export default function Component() {
                                       {shortAddr(addr)}
                                     </span>
                                     {prof?.available ? (
-                                      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#D0FF00]/40 bg-[#D0FF00]/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#D0FF00]">
-                                        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#D0FF00]" />
+                                      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#FCD535]/40 bg-[#FCD535]/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#FCD535]">
+                                        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#FCD535]" />
                                         {t("labels.openForWork")}
                                       </span>
                                     ) : null}
                                   </span>
                                   {prof?.rate ? (
-                                    <span className="mt-0.5 flex min-w-0 items-center gap-1 text-sm font-semibold text-[#D0FF00]">
+                                    <span className="mt-0.5 flex min-w-0 items-center gap-1 text-sm font-semibold text-[#FCD535]">
                                       <Coins className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                                       <span className="truncate">{prof.rate}</span>
                                     </span>
                                   ) : null}
                                 </span>
                                 <ChevronDown
-                                  className={cx("mt-1 h-4 w-4 shrink-0 transition-transform duration-200", isExpanded ? "rotate-180 text-[#D0FF00]" : "text-white/40")}
+                                  className={cx("mt-1 h-4 w-4 shrink-0 transition-transform duration-200", isExpanded ? "rotate-180 text-[#FCD535]" : "text-white/40")}
                                   aria-hidden="true"
                                 />
                               </span>
@@ -2177,9 +2418,9 @@ export default function Component() {
                   );
                 })()}
                 {builderLimit < builderTotal ? (
-                  <Button className="w-full" size="sm" variant="outline" onClick={() => setBuilderLimit((limit) => limit + PAGE_SIZE)}>
+                  <GButton className="w-full" size="sm" variant="outline" onClick={() => setBuilderLimit((limit) => limit + PAGE_SIZE)}>
                     {t("actions.loadMore")}
-                  </Button>
+                  </GButton>
                 ) : null}
               </>
             )}
@@ -2191,7 +2432,7 @@ export default function Component() {
             <div className="space-y-4">
               <div className="space-y-1">
                 <h3 className="flex items-center gap-2 text-base font-bold uppercase tracking-wide text-white sm:text-lg">
-                  <SquarePen className="h-4 w-4 text-[#D0FF00]" aria-hidden="true" />
+                  <SquarePen className="h-4 w-4 text-[#FCD535]" aria-hidden="true" />
                   {t("post.title")}
                 </h3>
                 <p className="text-xs leading-5 text-white/55 sm:text-sm sm:leading-6">{t("post.subtitle")}</p>
@@ -2232,7 +2473,7 @@ export default function Component() {
                           onClick={() => setPostCategory(category)}
                           className={cx(
                             "flex h-11 min-w-0 items-center justify-center gap-2 rounded-[10px] border px-2 text-xs font-semibold uppercase tracking-wide transition-colors",
-                            on ? "border-[#D0FF00] bg-[#D0FF00]/10 text-[#D0FF00]" : "border-white/10 bg-black/40 text-white/60 hover:border-white/25 hover:text-white",
+                            on ? "border-[#FCD535] bg-[#FCD535]/10 text-[#FCD535]" : "border-white/10 bg-black/40 text-white/60 hover:border-white/25 hover:text-white",
                           )}
                         >
                           <CategoryIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -2246,10 +2487,10 @@ export default function Component() {
             </div>
             <aside className="space-y-3 lg:sticky lg:top-4 lg:self-start">
               <div className={cx("flex items-center gap-1.5", LABEL)}>
-                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#D0FF00]" />
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#FCD535]" />
                 {t("post.preview")}
               </div>
-              <div className="rounded-[16px] border border-dashed border-[#D0FF00]/30 bg-gradient-to-b from-[#0D1011] to-[#070808] p-4">
+              <div className="rounded-[16px] border border-dashed border-[#FCD535]/30 bg-gradient-to-b from-[#130F2E] to-[#07061A] p-4">
                 <BountyFace
                   t={t}
                   category={postCategory}
@@ -2261,11 +2502,11 @@ export default function Component() {
                   live
                 />
               </div>
-              <div className="flex items-start gap-2 rounded-[12px] border border-[#FFD166]/25 bg-[#FFD166]/5 p-3 text-xs leading-5 text-[#FFD166]/90">
+              <div className="flex items-start gap-2 rounded-[12px] border border-[#FF9F43]/25 bg-[#FF9F43]/5 p-3 text-xs leading-5 text-[#FF9F43]/90">
                 <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>{t("post.safety")}</span>
               </div>
-              <TxButton
+              <GTxButton
                 className="w-full"
                 idleLabel={t("actions.post")}
                 state={activeId === -1 ? txState : "idle"}
@@ -2283,17 +2524,17 @@ export default function Component() {
                 Icon={UserRound}
                 text={t("states.connectWallet")}
                 action={
-                  <Button size="sm" onClick={() => wallet.connect()}>
+                  <GButton size="sm" onClick={() => wallet.connect()}>
                     {t("actions.connect")}
-                  </Button>
+                  </GButton>
                 }
               />
             ) : (
               <>
-                <section className="relative overflow-hidden rounded-[20px] border border-white/10 bg-[#0A0C0D]">
+                <section className="relative overflow-hidden rounded-[20px] border border-white/10 bg-[#0E0B24]">
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-[radial-gradient(80%_120%_at_100%_0%,rgba(208,255,0,0.10),transparent_60%)]"
+                    className="pointer-events-none absolute inset-0 bg-[radial-gradient(80%_120%_at_100%_0%,rgba(252,213,53,0.10),transparent_60%)]"
                   />
                   <div className="relative space-y-4 p-4 sm:p-5">
                     <div className="flex items-center gap-3">
@@ -2336,7 +2577,7 @@ export default function Component() {
                         />
                         <span
                           aria-hidden="true"
-                          className="absolute inset-0 rounded-full bg-white/15 transition-colors peer-checked:bg-[#D0FF00] peer-focus-visible:ring-2 peer-focus-visible:ring-[#D0FF00]/45"
+                          className="absolute inset-0 rounded-full bg-white/15 transition-colors peer-checked:bg-[#FCD535] peer-focus-visible:ring-2 peer-focus-visible:ring-[#FCD535]/45"
                         />
                         <span
                           aria-hidden="true"
@@ -2352,12 +2593,12 @@ export default function Component() {
                     </Field>
                   </div>
 
-                  <div className="space-y-5 rounded-[16px] border border-[#FFD166]/25 bg-[#0A0C0D] p-4 sm:p-5">
-                    <SectionTitle Icon={ShieldAlert} tone="text-[#FFD166]">
+                  <div className="space-y-5 rounded-[16px] border border-[#FF9F43]/25 bg-[#0E0B24] p-4 sm:p-5">
+                    <SectionTitle Icon={ShieldAlert} tone="text-[#FF9F43]">
                       {t("profile.contactTitle")}
                     </SectionTitle>
                     <div className="space-y-1.5">
-                      <p className="text-xs leading-5 text-[#FFD166]/85">{t("profile.publicWarning")}</p>
+                      <p className="text-xs leading-5 text-[#FF9F43]/85">{t("profile.publicWarning")}</p>
                       <p className="text-xs leading-5 text-white/45">{t("states.handlesUnverified")}</p>
                     </div>
                     <div className="grid gap-5 sm:grid-cols-2">
@@ -2376,7 +2617,7 @@ export default function Component() {
                     </div>
                   </div>
                 </div>
-                <TxButton
+                <GTxButton
                   className="w-full"
                   idleLabel={t("actions.save")}
                   state={activeId === -2 ? txState : "idle"}
@@ -2384,10 +2625,10 @@ export default function Component() {
                   disabled={!canWrite || profileLoadedFor !== (wallet.address?.toLowerCase() ?? null)}
                 />
                 {wallet.isConnected && profileLoadedFor !== (wallet.address?.toLowerCase() ?? null) ? (
-                  <Button className="w-full" size="sm" variant="outline" onClick={() => void loadProfile()}>
+                  <GButton className="w-full" size="sm" variant="outline" onClick={() => void loadProfile()}>
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                     {t("actions.retry")}
-                  </Button>
+                  </GButton>
                 ) : null}
               </>
             )}
