@@ -438,7 +438,7 @@ function BountyFace({
       </span>
       <span
         className={cx(
-          "line-clamp-2 min-h-[2.75rem] break-words text-[15px] font-semibold leading-snug",
+          "line-clamp-2 break-words text-[15px] font-semibold leading-snug sm:min-h-[2.75rem]",
           title ? "text-white" : "text-white/30",
         )}
       >
@@ -1752,6 +1752,7 @@ export default function Component() {
                       (bounty.status === 2 && Boolean(isPoster)) ||
                       (bounty.status === 1 && Boolean(isBuilder) && !deadlinePassed) ||
                       (bounty.status === 2 && Boolean(isBuilder) && canClaimAbandoned);
+                    const hasRoleChip = needsAction || Boolean(isPoster) || Boolean(isBuilder) || (bounty.status === 0 && Boolean(myApplied[bounty.id]));
                     const history = posterHistory[bounty.poster.toLowerCase()];
                     const reports = posterReports[bounty.poster.toLowerCase()] ?? 0n;
                     return (
@@ -1783,8 +1784,8 @@ export default function Component() {
                             live={bounty.status === 0 || bounty.status === 1 || bounty.status === 2}
                             expanded={isExpanded}
                           >
-                            {/* Always rendered, with a fixed minimum height, so collapsed cards in a row line up whether or not they carry a role chip. */}
-                            <span className="flex min-h-[22px] flex-wrap gap-1.5">
+                            {/* Reserved on multi-column layouts so collapsed cards in a row line up; on a phone's single column an empty row would only waste space. */}
+                            <span className={cx("min-h-[22px] flex-wrap gap-1.5", hasRoleChip ? "flex" : "hidden sm:flex")}>
                                 {needsAction ? (
                                   <Chip Icon={AlertTriangle} tone="amber">
                                     {t("role.actionNeeded")}
