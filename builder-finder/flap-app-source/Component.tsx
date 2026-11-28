@@ -941,13 +941,6 @@ function GuideView({ t }: { t: Translate }) {
   );
 }
 
-/** Builder Finder art pinned through Flap's own image uploader (sdk.uploadImage / flap.sh).
- *  An empty CID falls back to the built-in gradient mark, so the app never shows a broken image. */
-const BRAND_CIDS = {
-  mascot: "",
-  banner: "",
-};
-
 /** Cosmetic level from on-chain points (one approval = +100): level n starts at 50·n·(n−1),
  *  so Lv2 = 100, Lv3 = 300, Lv4 = 600, Lv5 = 1000. Purely a UI reading of `points`. */
 function levelFor(points: number) {
@@ -1033,13 +1026,8 @@ function Floating({ children, amplitude = 10, period = 7000, className }: { chil
 function BrandMark() {
   return (
     <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-gradient-to-br from-[#2A1F5C] to-[#120E2C] shadow-[0_0_0_1px_rgba(252,213,53,0.35),0_10px_30px_-10px_rgba(252,213,53,0.8)] sm:h-12 sm:w-12">
-      {BRAND_CIDS.mascot ? (
-        <IpfsImage alt="" cid={BRAND_CIDS.mascot} loading="eager" className="h-full w-full object-contain p-1" />
-      ) : (
-        <span className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#FFE680] to-[#F5A300] text-[#1C1300]">
-          <Hammer className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
-        </span>
-      )}
+      {/* Builder Finder logo (transparent PNG), pinned on Flap's IPFS via funcs.flap.sh/api/upload. */}
+      <IpfsImage alt="" cid="bafybeie47xayf2lnkasbej3rqwbstjdtcsdbkkb7rjpy53finfkflzwj4i" loading="eager" className="h-full w-full object-contain p-1" />
     </span>
   );
 }
@@ -1050,13 +1038,8 @@ function HeroBanner({ alt, rewardTitle, rewardBody }: { alt: string; rewardTitle
       <div aria-hidden="true" className="absolute -inset-5 rounded-[36px] bg-gradient-to-br from-[#FCD535]/40 to-[#A855F7]/45 opacity-70 blur-[40px]" />
       <div className="relative rounded-[26px] bg-gradient-to-br from-[#FCD535] via-[#A855F7] to-[#FCD535] p-[2px]">
         <div className="relative aspect-[2064/960] overflow-hidden rounded-[24px] bg-black">
-          {BRAND_CIDS.banner ? (
-            <IpfsImage alt={alt} cid={BRAND_CIDS.banner} loading="eager" className="block h-full w-full object-cover" />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_30%_30%,rgba(252,213,53,0.35),transparent_55%),radial-gradient(circle_at_75%_70%,rgba(168,85,247,0.45),transparent_60%)]">
-              <Trophy className="h-16 w-16 text-[#FCD535]/80" aria-hidden="true" />
-            </div>
-          )}
+          {/* Builder Finder banner, pinned on Flap's IPFS via funcs.flap.sh/api/upload. */}
+          <IpfsImage alt={alt} cid="bafybeieminhzl3cok7cifz5yqoldlsx3dsisqievhpxql6qegs7gri3roi" loading="eager" className="block h-full w-full object-cover" />
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 animate-shimmer bg-[linear-gradient(110deg,transparent_35%,rgba(255,255,255,0.14)_50%,transparent_65%)] bg-[length:250%_100%] [animation-duration:7s] motion-reduce:animate-none" />
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 shadow-[inset_0_0_80px_rgba(0,0,0,0.55)]" />
         </div>
@@ -1079,13 +1062,7 @@ function MascotGuide({ title, body }: { title: string; body: string }) {
   return (
     <div className="flex items-end gap-3">
       <Floating amplitude={6} period={4500} className="h-16 w-16 shrink-0 sm:h-20 sm:w-20">
-        {BRAND_CIDS.mascot ? (
-          <IpfsImage alt="" cid={BRAND_CIDS.mascot} className="h-full w-full object-contain drop-shadow-[0_12px_24px_rgba(252,213,53,0.35)]" />
-        ) : (
-          <span className="flex h-full w-full items-center justify-center rounded-[18px] bg-gradient-to-br from-[#FFE680] to-[#F5A300] text-[#1C1300]">
-            <Hammer className="h-7 w-7" aria-hidden="true" />
-          </span>
-        )}
+        <IpfsImage alt="" cid="bafybeie47xayf2lnkasbej3rqwbstjdtcsdbkkb7rjpy53finfkflzwj4i" className="h-full w-full object-contain drop-shadow-[0_12px_24px_rgba(252,213,53,0.35)]" />
       </Floating>
       <div className="relative min-w-0 flex-1 rounded-[16px] border border-[#A88CFF]/20 bg-[#120E2C]/80 px-3.5 py-2.5 sm:px-4 sm:py-3">
         <span aria-hidden="true" className="absolute -left-[7px] bottom-5 h-3 w-3 rotate-45 border-b border-l border-[#A88CFF]/20 bg-[#120E2C]" />
