@@ -14,6 +14,13 @@ world's USDT, right as Tron makes tokenized stocks its headline narrative.
 
 Positioning: *"Pairing is pricing, not ownership."* (borrowed framing from TEBFun ToS)
 
+## Decisions log
+- 2026-11-28: **No Telegram bot.** Website only; users connect their own wallet (TronLink etc.).
+- 2026-11-28: No company at launch (TEBFun model). StonkFun is the counter-example: it has an entity, arbitration, and blocks US/CA/UK.
+- 2026-11-28: **On-chain check: xStocks on Tron have no float (1–3 holders, 0 transfers each).** v1 cannot rely on
+  stock pairs. Build any-quote-asset support and launch with **USDT + TRX**. Turn on xStocks when a SunSwap pool appears.
+  Details in `RESEARCH.md`.
+
 ## 2. Why now / why Tron (verified vs. unverified)
 
 Verified:
