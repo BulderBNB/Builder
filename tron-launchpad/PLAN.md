@@ -17,6 +17,10 @@ Positioning: *"Pairing is pricing, not ownership."* (borrowed framing from TEBFu
 > **Separate project, not $BUILDER.** It lives in this repo only temporarily, until it gets its own repo.
 
 ## Decisions log
+- 2026-11-28 (proposed, needs your OK): **v1 = TRX-priced curves, prices shown in USD.** "Pay with USDT" = swap on
+  Sun's Universal Router (Sun pays the energy) + buy on our curve. **Graduate into a SunSwap V3 1% full-range position, NFT
+  locked in our locker contract**, which collects fees forever and splits them creator/platform. Energy subsidy from
+  rented energy with a daily budget. See RESEARCH.md §2b-3 and the SunSwap section.
 - 2026-11-28: On-chain check: **SunPump already pays 99% of users' energy**, so "gasless" is table stakes,
   not an edge. A USDT-priced curve costs about 2× the energy of a TRX one (the USDT contract is at the 3.4× dynamic
   energy penalty). The edge must come from: USDT pricing, an automatic and permissionless graduation, a

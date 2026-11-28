@@ -236,6 +236,40 @@ Our options:
 4. A mix: subsidize small trades up to an energy budget per day, then fall back to the user paying.
 Plus: **make our contracts cheaper to run** (SunPump uses about 55k energy per trade; aim lower) and set a minimum trade size.
 
+## 2b-3. Routing + cost model [chain + 3rd, 2026-11-28]
+
+**Routing to V3 pools: yes.**
+- Smart Exchange Router `TCFNp179Lg46D16zKoumd4Poa2WFFdtqYj` routes across V1/V2/**V3**/PSM/SunCurve (official README).
+  It is set to **user pays 99%**.
+- **Universal Router `TQqgNg13s2DjvXhW1ky4v6TsR8wZGvb7Y4` routes V2/V3/V4/Curve and is set to user pays 1%, so Sun pays
+  99%** (Nile: `TLmHD2TJoGVEMkGiE1JzSwd6CEPa8jXumJ`). → Graduated tokens in a SunSwap V3 pool are tradable on sun.io
+  **with Sun's energy subsidy** when swaps go through the Universal Router. The V3 + locked-NFT graduation plan holds up.
+- The subsidy only applies to the contract the user's transaction calls first. **If our contract calls Sun's router
+  internally, Sun's subsidy doesn't apply.**
+
+**Energy rental prices** (third-party snapshots, Nov 10–13 2026): TronSave about 65 sun/energy for 15 min, about 67 for 1h, about 41/day
+for 30 days (36 at ≥50M energy); JustLend about 62 sun per energy per day; TronRental 1h about 18–21 sun incl. fee (one forum
+post). Burning costs 100 sun. **Working assumption: about 40 sun with 30-day rentals.**
+
+**TRX price:** $0.2995 (from SunSwap V2 USDT/WTRX pool reserves on-chain, `TFGDbUyP8xez44C76fin3bn3Ss6jugoUwJ`).
+
+**Cost per curve trade** (energy: TRX curve ≈ 55k, measured on SunPump; USDT curve ≈ 120k = 55k + 64k for the USDT transfer, *estimated*):
+| | Burn (100 sun) | Rent (about 40 sun) | Trade size where a 1% fee covers it (rented) |
+|---|---|---|---|
+| TRX-priced curve | 5.5 TRX ≈ **$1.65** | 2.2 TRX ≈ **$0.66** | about **$66** |
+| USDT-priced curve | 12 TRX ≈ **$3.60** | 4.8 TRX ≈ **$1.44** | about **$144** |
+Solana comparison: a few cents at most. **Tron memecoin trading is structurally expensive.** SunPump only feels cheap
+because Sun's staked TRX pays.
+
+**Conclusions:**
+1. **The v1 curve should be priced in TRX** (half the energy of USDT). Show prices in USD in the UI.
+2. "Pay with USDT" = two steps: USDT→TRX on Sun's Universal Router (**Sun pays the energy**), then buy on our curve. Can be one button
+   that sends two transactions.
+3. Energy policy: subsidize from rented energy up to a daily budget (`origin_energy_limit` cap), with a minimum trade
+   size of about $20–50 subsidized; above budget, the user pays. Revisit when volume justifies staking.
+4. Gas-optimize the curve contract hard: every 10k energy saved ≈ $0.12 per trade at rental prices.
+5. USDT-priced curves (and xStocks later) become an "advanced" option where the user pays their own energy.
+
 ## 2c. Tron wallets for the website
 - `@tronweb3/tronwallet-adapters` + `@tronweb3/tronwallet-adapter-react-hooks` / `-react-ui`. Adapters exist
   for TronLink, WalletConnect, TokenPocket, Bitget, OKX, Ledger, imToken (Trust, Bybit, Fox reported; verify).
