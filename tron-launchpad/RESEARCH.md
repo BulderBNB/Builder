@@ -41,6 +41,30 @@
 - Quote assets: SOL, USDC. Q1 2026 revenue $124.7M. RICO/gambling class action pending (SDNY 1:25-cv-00880).
 - Lesson: owning the DEX you graduate to (PumpSwap) captures fees after graduation as well as before.
 
+### PumpSwap (pump.fun's own DEX, Mar 2025): how they keep fees after graduation
+- **Why it exists:** coins used to migrate to Raydium (about 6 SOL migration fee), so Raydium earned all the fees after graduation.
+  Pump built its own constant-product AMM, so **graduation is a free, instant migration and pump keeps the fees after it**.
+- **Migration:** once the curve completes, **anyone can call `migrate`**. It creates the "canonical pool" (index 0,
+  created by a PDA derived from the mint) holding all the remaining liquidity. **LP tokens are burned automatically.** [docs/3rd]
+- **Fees, official page pump.fun/docs/fees:** tiered by market cap measured in SOL, 25 tiers. **1.25% total right after
+  graduation, falling to a 0.30% floor.** The split changes by tier, e.g.:
+  - 0–420 SOL market cap: 0.30% creator / 0.93% protocol / 0.02% LP
+  - 420–1,470 SOL: 0.95% creator / 0.05% protocol / 0.20% LP (1.20% total)
+  - Non-canonical pools (anyone can create one): about 0.30%, with no creator share.
+  - Because the LP is burned, the "LP fee" just builds up in the pool's depth. Nobody can withdraw it.
+- **Creator fees** apply to coins created on or after May 13, 2025. Unverified: since Sep 2026, half the protocol fee
+  is sent straight to buybacks.
+- **Buybacks:** Apr 2026: burned $370M of PUMP (36% of circulating supply). **50% of net revenue** (curve + PumpSwap +
+  Terminal) goes to automatic PUMP buyback-and-burn for one year, through a locked contract. Before that it was 100%.
+- Revenue: $971M gross in 2025, about $320–416M/yr annualized in 2026.
+- Network fees: users pay their own SOL fees (cents). No subsidy.
+
+**What this means for Tron:** the same move is open to us. Fork SunSwap V2 (`sun-protocol/sunswap-v2-contracts`, GPL-3.0)
+into **our own AMM**. Graduation becomes atomic and permissionless (unlike SunPump's team-triggered `launchToDEX`), with no
+3,000 TRX graduation fee, and we keep the creator and protocol fees after graduation. Cost: SunSwap's Smart Router and
+aggregators won't route through our pools at first, so volume after graduation depends on our site, bots, and
+DexScreener/GeckoTerminal adding our DEX. Option: graduate to SunSwap at first and add our own AMM later.
+
 ### Raydium LaunchLab (Solana): the shared engine behind TEBFun and StonkFun
 - Platforms register a **platform config**: they set their own fee in bps×100 (10000 = 1%), the creator
   fee, and which quote mints they allow. [docs]
