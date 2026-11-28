@@ -337,3 +337,23 @@ because Sun's staked TRX pays.
 - Flap: https://www.rootdata.com/projects/detail/flap?k=MTMxOTg%3D
 - SunPump: https://tronguide.pages.dev/ecosystem/sunpump/ , https://blog.mexc.com/what-is-sunpump-and-how-does-it-work/
 - xStocks on Tron: https://www.theblock.co/post/367638
+
+## 5. Our own POC contract on a local Tron node (2026-11-28)
+
+`poc/contracts/CurveToken.sol` is a TRC-20 that is its own bonding curve (TRX-priced, constant product with virtual reserves:
+vTrx 35,000 TRX / vTok 1.073B, so about 102.5k real TRX raised at 800M sold, matching SunPump's 138k final virtual reserve), 1% fee
+accrued and claimed separately. Deployed with `node poc/run.js` to `tronbox/tre` (a local java-tron node, runs in Docker here).
+
+| Action | Energy | Burn @100 sun | Rent @40 sun |
+|---|---|---|---|
+| Deploy token + curve | 792,487 | 79.3 TRX ($23.7) | 31.7 TRX ($9.5) |
+| Buy, first-time holder | 101,661 | 10.2 TRX ($3.0) | 4.1 TRX ($1.2) |
+| Buy, existing holder | **41,661** | 4.2 TRX ($1.25) | 1.7 TRX ($0.50) |
+| Sell | **48,296** | 4.8 TRX ($1.45) | 1.9 TRX ($0.58) |
+| claimFees | 12,110 | 1.2 TRX | 0.5 TRX |
+
+- Normal buys and sells are **already at or below SunPump (48–55k)**.
+- The first buy is expensive because it writes storage slots for the first time (zero → non-zero). Fix: start counters at non-zero in the constructor, so every buy costs about the same.
+- **Deploying a full contract per token costs about $9.5–24.** Fix: deploy a minimal clone (EIP-1167) per token, about 10× cheaper, or one
+  shared curve contract like SunPump's. Decide after measuring both.
+- Local node notes: max `feeLimit` is 1,000 TRX; blocks are produced on demand. Energy counts match mainnet TVM; prices are applied separately.
