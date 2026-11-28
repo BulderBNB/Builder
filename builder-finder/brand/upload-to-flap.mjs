@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const images = ["mascot.jpg", "banner-wide.jpg", "logo-wordmark.jpg"];
+const images = ["mascot.png", "banner-wide.jpg"];
 const results = {};
 
 for (const name of images) {
@@ -14,7 +14,7 @@ for (const name of images) {
   const form = new FormData();
   form.set("kind", "image");
   form.set("chainId", "56");
-  form.set("file", new Blob([bytes], { type: "image/jpeg" }), "image");
+  form.set("file", new Blob([bytes], { type: name.endsWith(".png") ? "image/png" : "image/jpeg" }), "image");
   const response = await fetch("https://flap.sh/api/runtime/upload", { method: "POST", body: form });
   const text = await response.text();
   let cid;

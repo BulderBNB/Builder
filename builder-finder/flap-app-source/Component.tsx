@@ -1032,9 +1032,9 @@ function Floating({ children, amplitude = 10, period = 7000, className }: { chil
 
 function BrandMark() {
   return (
-    <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-black shadow-[0_0_0_1px_rgba(252,213,53,0.35),0_10px_30px_-10px_rgba(252,213,53,0.8)] sm:h-12 sm:w-12">
+    <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-gradient-to-br from-[#2A1F5C] to-[#120E2C] shadow-[0_0_0_1px_rgba(252,213,53,0.35),0_10px_30px_-10px_rgba(252,213,53,0.8)] sm:h-12 sm:w-12">
       {BRAND_CIDS.mascot ? (
-        <IpfsImage alt="" cid={BRAND_CIDS.mascot} loading="eager" className="h-full w-full scale-125 object-cover" />
+        <IpfsImage alt="" cid={BRAND_CIDS.mascot} loading="eager" className="h-full w-full object-contain p-1" />
       ) : (
         <span className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#FFE680] to-[#F5A300] text-[#1C1300]">
           <Hammer className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
@@ -1078,9 +1078,9 @@ function HeroBanner({ alt, rewardTitle, rewardBody }: { alt: string; rewardTitle
 function MascotGuide({ title, body }: { title: string; body: string }) {
   return (
     <div className="flex items-end gap-3">
-      <Floating amplitude={6} period={4500} className="h-16 w-16 shrink-0 mix-blend-lighten sm:h-20 sm:w-20">
+      <Floating amplitude={6} period={4500} className="h-16 w-16 shrink-0 sm:h-20 sm:w-20">
         {BRAND_CIDS.mascot ? (
-          <IpfsImage alt="" cid={BRAND_CIDS.mascot} className="h-full w-full object-cover" />
+          <IpfsImage alt="" cid={BRAND_CIDS.mascot} className="h-full w-full object-contain drop-shadow-[0_12px_24px_rgba(252,213,53,0.35)]" />
         ) : (
           <span className="flex h-full w-full items-center justify-center rounded-[18px] bg-gradient-to-br from-[#FFE680] to-[#F5A300] text-[#1C1300]">
             <Hammer className="h-7 w-7" aria-hidden="true" />
